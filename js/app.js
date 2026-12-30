@@ -172,6 +172,7 @@ const net = new NetManager({
       saveFriends();
     }
     if (activeModalType === 'friends') showFriendsModal();
+    renderLobbyFriends();
   },
   onSocialMessage: (msg) => {
     if (!msg || !msg.type || !msg.fromUid || msg.fromUid === net.myUid) return;
@@ -184,26 +185,29 @@ const net = new NetManager({
         pendingFriendReqs.unshift({ fromUid: msg.fromUid, fromName: msg.fromName || msg.fromUid, avatarIdx: msg.avatarIdx || 0, ts: msg.ts || Date.now() });
       }
       refreshFriendsBadge();
+      renderLobbyFriends();
       sfx.doubles();
-      if ($('modal-overlay').classList.contains('hidden') && !isAnimating) {
+      if ($('modal-overlay').classList.contains('hidden') && !isAnimating && !$('screen-lobby').classList.contains('active')) {
         showFriendRequestPopup(pendingFriendReqs[0]);
       } else {
-        toast(`👥 Friend request from ${msg.fromName || msg.fromUid}! Check Friends.`);
+        toast(`👥 Friend request from ${msg.fromName || msg.fromUid}!`);
       }
     } else if (msg.type === 'friend_accept') {
       addFriendLocal(msg.fromUid, msg.fromName, msg.avatarIdx || 0);
       sfx.buy();
       toast(`✅ ${msg.fromName || msg.fromUid} is now your friend!`);
       if (activeModalType === 'friends') showFriendsModal();
+      renderLobbyFriends();
     } else if (msg.type === 'invite' && msg.roomCode) {
       pendingInvites = pendingInvites.filter((i) => i.fromUid !== msg.fromUid);
       pendingInvites.unshift({ fromUid: msg.fromUid, fromName: msg.fromName || msg.fromUid, roomCode: msg.roomCode, ts: msg.ts || Date.now() });
       refreshFriendsBadge();
+      renderLobbyFriends();
       sfx.doubles();
-      if (!state || $('screen-home').classList.contains('active') || $('screen-lobby').classList.contains('active')) {
+      if (!state || $('screen-home').classList.contains('active')) {
         showInvitePopup(pendingInvites[0]);
       } else {
-        toast(`💌 Game invite from ${msg.fromName}! Tap Friends on Home.`);
+        toast(`💌 Game invite from ${msg.fromName}! Tap JOIN below.`);
       }
     }
   },
@@ -1705,24 +1709,67 @@ function renderLocalLobby() {
   });
 }
 
-function openOnlineLobby() {
-  $('lobby-title').textContent = 'Online Multiplayer (2–7)';
+function refreshOnlineHeaderUI() {
+  const inRoom = !!net.roomCode;
+  $('online-join-bar')?.classList.toggle('hidden', inRoom);
+  $('btn-create-room')?.classList.toggle('hidden', inRoom);
+  $('room-code-card')?.classList.toggle('hidden', !(inRoom && net.isHost));
+  if (inRoom && net.isHost) {
+    $('room-code-display').textContent = net.roomCode;
+  }
+  $('btn-start-online')?.classList.toggle('hidden', !(inRoom && net.isHost && net.lobbyPlayers.length >= 2));
+}
+
+async function openOnlineLobby({ autoHost = false, keepRoom = false } = {}) {
+  $('lobby-title').textContent = 'Online Room';
   $('lobby-local-panel').classList.add('hidden');
   $('lobby-online-panel').classList.remove('hidden');
-  $('online-name').value = localProfileName;
-  $('online-status').textContent = 'Create a room or enter a friend’s code.';
-  $('online-player-list').innerHTML = '';
-  $('room-code-card').classList.add('hidden');
-  $('btn-start-online').classList.add('hidden');
+  $('lobby-my-uid').textContent = `ID: ${net.myUid}`;
+  if (!keepRoom && !autoHost) {
+    $('online-player-list').innerHTML = '';
+    $('online-status').textContent = 'Join a code or create a room.';
+  }
+  refreshOnlineHeaderUI();
+  renderLobbyFriends();
   showScreen('lobby');
+
+  net.connectSocial({ name: localProfileName || 'Player', avatarIdx: localAvatarIdx }).then(() => {
+    net.watchFriends(friends.map((f) => f.uid));
+  });
+
+  if (autoHost && !(net.isHost && net.roomCode)) {
+    $('online-status').textContent = 'Creating room...';
+    $('btn-create-room').classList.add('hidden');
+    $('online-join-bar').classList.add('hidden');
+    try {
+      await net.hostRoom(localProfileName || 'Player', localAvatarIdx);
+      refreshOnlineHeaderUI();
+    } catch (err) {
+      $('online-status').textContent = '⚠ ' + err.message;
+      refreshOnlineHeaderUI();
+    }
+  }
+}
+
+async function joinRoomByCode(rawCode, label = '') {
+  const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^QKBIZ(?=[A-Z0-9]{4,})/, '');
+  if (code.length < 4) { toast('Enter a valid room code'); return false; }
+  await openOnlineLobby({ autoHost: false, keepRoom: false });
+  $('join-code-input').value = code;
+  $('online-status').textContent = label ? `Joining ${label}'s room...` : `Connecting to ${code}...`;
+  try {
+    await net.joinRoom(code, localProfileName || 'Player', localAvatarIdx);
+    refreshOnlineHeaderUI();
+    return true;
+  } catch (err) {
+    $('online-status').textContent = '⚠ ' + err.message;
+    refreshOnlineHeaderUI();
+    return false;
+  }
 }
 
 function renderOnlineLobby(players, roomCode, isHost) {
-  if (isHost) {
-    $('room-code-card').classList.remove('hidden');
-    $('room-code-display').textContent = roomCode;
-    $('btn-start-online').classList.toggle('hidden', players.length < 2);
-  }
+  refreshOnlineHeaderUI();
   const list = $('online-player-list');
   list.innerHTML = players.map((p, i) => {
     const isMe = p.uid && p.uid === net.myUid;
@@ -1745,10 +1792,101 @@ function renderOnlineLobby(players, roomCode, isHost) {
     b.onclick = () => {
       if (isFriend(b.dataset.addUid)) return;
       sendFriendReqTo(b.dataset.addUid, b.dataset.addName, Number(b.dataset.addAv) || 0);
-      b.textContent = 'Sent!';
+      b.textContent = 'Sent';
       b.classList.add('added');
     };
   });
+}
+
+function buildFriendsRowsHTML({ inviteLabel = 'INVITE', compact = false } = {}) {
+  const invitesHtml = pendingInvites.map((inv, idx) => `
+    <div class="friend-row hot-invite">
+      <div class="friend-meta"><span class="friend-name">💌 ${esc(inv.fromName)}</span><span class="friend-sub">Tap Join to enter room</span></div>
+      <div class="friend-acts">
+        <button class="friend-mini-btn added" data-inv-yes="${idx}">JOIN</button>
+        <button class="friend-mini-btn del" data-inv-no="${idx}">×</button>
+      </div>
+    </div>`).join('');
+
+  const reqsHtml = pendingFriendReqs.map((r, idx) => `
+    <div class="friend-row hot-req">
+      <div class="friend-meta"><span class="friend-name">👥 ${esc(r.fromName)}</span><span class="friend-sub">Friend request</span></div>
+      <div class="friend-acts">
+        <button class="friend-mini-btn added" data-req-yes="${idx}">ADD</button>
+        <button class="friend-mini-btn del" data-req-no="${idx}">×</button>
+      </div>
+    </div>`).join('');
+
+  const listHtml = friends.length
+    ? friends.map((f, idx) => {
+        const on = isFriendOnline(f.uid);
+        return `
+          <div class="friend-row">
+            <div class="friend-info">
+              <span class="presence-dot ${on ? 'online' : ''}"></span>
+              <div style="width:28px;height:28px;border-radius:50%;overflow:hidden;border:2px solid #d5e0ec;flex-shrink:0;">${makeAvatarSVG(f.avatarIdx || idx)}</div>
+              <div class="friend-meta">
+                <span class="friend-name">${esc(f.name)}</span>
+                <span class="friend-sub">${on ? 'Online' : 'Offline'}</span>
+              </div>
+            </div>
+            <div class="friend-acts">
+              <button class="friend-mini-btn invite" data-inv-fr="${idx}">${inviteLabel}</button>
+              <button class="friend-mini-btn del" data-del-fr="${idx}">×</button>
+            </div>
+          </div>`;
+      }).join('')
+    : `<div class="friends-empty">${compact ? 'Add a friend ID above to invite in 1 tap.' : 'No friends yet — add a Friend ID above or tap + Friend inside a room.'}</div>`;
+
+  return `${invitesHtml}${reqsHtml}${listHtml}`;
+}
+
+function wireFriendsRowEvents(container, onRefresh) {
+  if (!container) return;
+  container.querySelectorAll('[data-inv-yes]').forEach((b) => {
+    b.onclick = () => {
+      const inv = pendingInvites[Number(b.dataset.invYes)];
+      if (!inv) return;
+      pendingInvites = pendingInvites.filter((i) => i !== inv);
+      refreshFriendsBadge();
+      closeModal();
+      joinRoomByCode(inv.roomCode, inv.fromName);
+    };
+  });
+  container.querySelectorAll('[data-inv-no]').forEach((b) => {
+    b.onclick = () => { pendingInvites.splice(Number(b.dataset.invNo), 1); refreshFriendsBadge(); onRefresh(); };
+  });
+  container.querySelectorAll('[data-req-yes]').forEach((b) => {
+    b.onclick = () => {
+      const r = pendingFriendReqs[Number(b.dataset.reqYes)];
+      if (!r) return;
+      addFriendLocal(r.fromUid, r.fromName, r.avatarIdx || 0);
+      net.acceptFriendRequest(r.fromUid);
+      pendingFriendReqs.splice(Number(b.dataset.reqYes), 1);
+      refreshFriendsBadge();
+      onRefresh();
+    };
+  });
+  container.querySelectorAll('[data-req-no]').forEach((b) => {
+    b.onclick = () => { pendingFriendReqs.splice(Number(b.dataset.reqNo), 1); refreshFriendsBadge(); onRefresh(); };
+  });
+  container.querySelectorAll('[data-inv-fr]').forEach((b) => {
+    b.onclick = () => { const f = friends[Number(b.dataset.invFr)]; if (f) inviteFriendDirect(f); };
+  });
+  container.querySelectorAll('[data-del-fr]').forEach((b) => {
+    b.onclick = () => {
+      friends.splice(Number(b.dataset.delFr), 1);
+      saveFriends();
+      onRefresh();
+    };
+  });
+}
+
+function renderLobbyFriends() {
+  const el = $('lobby-friends-list');
+  if (!el) return;
+  el.innerHTML = buildFriendsRowsHTML({ inviteLabel: 'INVITE', compact: true });
+  wireFriendsRowEvents(el, renderLobbyFriends);
 }
 
 // ===== FRIENDS, DIRECT INVITES & FIRST-RUN NAME SETUP =====
@@ -1766,28 +1904,29 @@ function sendFriendReqTo(uid, name, avIdx = 0) {
 function showFriendRequestPopup(req) {
   if (!req) return;
   openModal(`
-    <div class="modal-title" style="background:#1565c0">👥 Friend Request</div>
+    <div class="modal-title" style="background:#124a8a">Friend Request</div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0;">
-      <div style="width:58px;height:58px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 4px 10px rgba(4,10,22,0.45);">${makeAvatarSVG(req.avatarIdx || 0)}</div>
-      <div style="font-size:15px;font-weight:900;text-align:center;"><b>${esc(req.fromName)}</b> wants to add you as a friend!</div>
-      <div style="font-size:11px;font-weight:800;color:#475569;">Friend ID: ${esc(req.fromUid)}</div>
+      <div style="width:56px;height:56px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 4px 10px rgba(4,10,22,0.5);">${makeAvatarSVG(req.avatarIdx || 0)}</div>
+      <div style="font-size:15px;font-weight:900;text-align:center;"><b>${esc(req.fromName)}</b> wants to be friends!</div>
     </div>
     <div style="display:flex;gap:8px;margin-top:8px;">
       <button class="big-btn green" id="fr-accept">ACCEPT</button>
-      <button class="big-btn red" id="fr-decline">DECLINE</button>
+      <button class="big-btn red" id="fr-decline">NO</button>
     </div>
-  `, '#1565c0', 'cream', { type: 'friend_req' });
+  `, '#124a8a', 'cream', { type: 'friend_req' });
   $('fr-accept').onclick = () => {
     addFriendLocal(req.fromUid, req.fromName, req.avatarIdx || 0);
     net.acceptFriendRequest(req.fromUid);
     pendingFriendReqs = pendingFriendReqs.filter((r) => r.fromUid !== req.fromUid);
     refreshFriendsBadge();
+    renderLobbyFriends();
     closeModal();
-    toast(`Added ${req.fromName} as a friend!`);
+    toast(`Added ${req.fromName}!`);
   };
   $('fr-decline').onclick = () => {
     pendingFriendReqs = pendingFriendReqs.filter((r) => r.fromUid !== req.fromUid);
     refreshFriendsBadge();
+    renderLobbyFriends();
     closeModal();
   };
 }
@@ -1795,29 +1934,20 @@ function showFriendRequestPopup(req) {
 function showInvitePopup(inv) {
   if (!inv) return;
   openModal(`
-    <div class="modal-title" style="background:#e65100">💌 Game Invite!</div>
-    <div style="text-align:center;padding:8px 4px;">
-      <div style="font-size:16px;font-weight:900;margin-bottom:4px;">${esc(inv.fromName)} invited you to play!</div>
-      <div style="font-size:12px;font-weight:800;color:#475569;">Tap Join Now to jump straight in — no room code needed!</div>
+    <div class="modal-title" style="background:#c45100">Game Invite!</div>
+    <div style="text-align:center;padding:8px 4px;font-size:16px;font-weight:900;">
+      ${esc(inv.fromName)} invited you to play!
     </div>
     <div style="display:flex;gap:8px;margin-top:8px;">
-      <button class="big-btn green" id="inv-join">JOIN NOW</button>
-      <button class="big-btn red" id="inv-no">DECLINE</button>
+      <button class="big-btn green" id="inv-join">JOIN</button>
+      <button class="big-btn red" id="inv-no">NO</button>
     </div>
-  `, '#e65100', 'cream', { type: 'invite' });
-  $('inv-join').onclick = async () => {
+  `, '#c45100', 'cream', { type: 'invite' });
+  $('inv-join').onclick = () => {
     pendingInvites = pendingInvites.filter((i) => i.fromUid !== inv.fromUid);
     refreshFriendsBadge();
     closeModal();
-    openOnlineLobby();
-    $('tab-join').click();
-    $('join-code-input').value = inv.roomCode;
-    $('online-status').textContent = `Joining ${inv.fromName}'s room...`;
-    try {
-      await net.joinRoom(inv.roomCode, localProfileName || 'Player', localAvatarIdx);
-    } catch (err) {
-      $('online-status').textContent = '⚠ ' + err.message;
-    }
+    joinRoomByCode(inv.roomCode, inv.fromName);
   };
   $('inv-no').onclick = () => {
     pendingInvites = pendingInvites.filter((i) => i.fromUid !== inv.fromUid);
@@ -1827,23 +1957,16 @@ function showInvitePopup(inv) {
 }
 
 async function inviteFriendDirect(friend) {
-  toast(`Inviting ${friend.name}...`);
   await net.connectSocial({ name: localProfileName || 'Player', avatarIdx: localAvatarIdx });
   let code = net.isHost && net.roomCode ? net.roomCode : null;
   if (!code) {
     closeModal();
-    openOnlineLobby();
-    $('tab-host').click();
-    $('online-status').textContent = `Creating room for ${friend.name}...`;
-    try {
-      code = await net.hostRoom(localProfileName || 'Player', localAvatarIdx);
-    } catch (err) {
-      $('online-status').textContent = '⚠ ' + err.message;
-      return toast('Failed to create room: ' + err.message);
-    }
+    await openOnlineLobby({ autoHost: true });
+    code = net.isHost ? net.roomCode : null;
+    if (!code) return;
   }
   net.sendRoomInvite(friend.uid, code);
-  toast(`💌 Invite sent directly to ${friend.name}!`);
+  toast(`💌 Invited ${friend.name}!`);
 }
 
 function showFriendsModal() {
@@ -1851,113 +1974,37 @@ function showFriendsModal() {
     net.watchFriends(friends.map((f) => f.uid));
   });
 
-  const invitesHtml = pendingInvites.map((inv, idx) => `
-    <div class="friend-row" style="border-color:#ff8c00;background:#fff8e1;">
-      <div class="friend-meta"><span class="friend-name">💌 ${esc(inv.fromName)}</span><span class="friend-sub">Invited you to a room</span></div>
-      <div class="friend-acts">
-        <button class="friend-mini-btn added" data-inv-yes="${idx}">JOIN</button>
-        <button class="friend-mini-btn del" data-inv-no="${idx}">×</button>
-      </div>
-    </div>`).join('');
-
-  const reqsHtml = pendingFriendReqs.map((r, idx) => `
-    <div class="friend-row" style="border-color:#1565c0;background:#e3f2fd;">
-      <div class="friend-meta"><span class="friend-name">👥 ${esc(r.fromName)}</span><span class="friend-sub">ID: ${esc(r.fromUid)}</span></div>
-      <div class="friend-acts">
-        <button class="friend-mini-btn added" data-req-yes="${idx}">ADD</button>
-        <button class="friend-mini-btn del" data-req-no="${idx}">×</button>
-      </div>
-    </div>`).join('');
-
-  const listHtml = friends.length
-    ? friends.map((f, idx) => {
-        const on = isFriendOnline(f.uid);
-        return `
-          <div class="friend-row">
-            <div class="friend-info">
-              <span class="presence-dot ${on ? 'online' : ''}"></span>
-              <div style="width:30px;height:30px;border-radius:50%;overflow:hidden;border:2px solid #fff;flex-shrink:0;box-shadow:0 2px 5px rgba(4,10,22,0.35);">${makeAvatarSVG(f.avatarIdx || idx)}</div>
-              <div class="friend-meta">
-                <span class="friend-name">${esc(f.name)}</span>
-                <span class="friend-sub">${on ? 'Online' : 'Offline'} · ${esc(f.uid)}</span>
-              </div>
-            </div>
-            <div class="friend-acts">
-              <button class="friend-mini-btn invite" data-inv-fr="${idx}">INVITE</button>
-              <button class="friend-mini-btn del" data-del-fr="${idx}">×</button>
-            </div>
-          </div>`;
-      }).join('')
-    : `<div style="text-align:center;font-size:12px;font-weight:800;color:#475569;padding:12px 6px;">No friends yet!<br/>Add a friend by ID below or tap <b>+ Friend</b> in any online game.</div>`;
-
   openModal(`
-    <div class="modal-title" style="background:#1565c0">👥 Friends & Invites</div>
-    <div class="friend-id-card">
+    <div class="modal-title" style="background:#124a8a">Friends</div>
+    <button type="button" class="friend-id-card" id="btn-copy-uid" style="width:100%;cursor:pointer;text-align:left;">
       <div>
-        <div style="font-size:10px;font-weight:800;color:#475569;">YOUR FRIEND ID</div>
+        <div style="font-size:10px;font-weight:800;color:#4a607a;">YOUR ID (TAP TO COPY)</div>
         <div class="fid-code">${esc(net.myUid)}</div>
       </div>
-      <button class="small-btn" id="btn-copy-uid">📋 Copy</button>
-    </div>
+      <span style="font-size:12px;font-weight:900;color:#124a8a;">COPY</span>
+    </button>
     <div class="add-friend-row">
-      <input type="text" id="add-fid-input" maxlength="8" placeholder="Friend ID (e.g. K7M2P9)" />
-      <button class="friend-mini-btn" id="btn-add-fid" style="padding:7px 12px;border-radius:8px;">+ ADD</button>
+      <input type="text" id="add-fid-input" maxlength="8" placeholder="Enter Friend ID" autocomplete="off" />
+      <button type="button" class="friend-mini-btn add-solid" id="btn-add-fid">ADD</button>
     </div>
-    ${invitesHtml || reqsHtml ? `<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">${invitesHtml}${reqsHtml}</div>` : ''}
-    <div class="friends-list">${listHtml}</div>
-    <button class="big-btn orange" id="btn-fr-roomcode" style="margin-top:8px;padding:9px;font-size:13px;">🔑 Use Room Code Instead</button>
+    <div class="friends-list" id="modal-friends-list">${buildFriendsRowsHTML({ inviteLabel: 'PLAY' })}</div>
     <button class="modal-close" id="m-close">CLOSE</button>
-  `, '#1565c0', 'cream', { type: 'friends' });
+  `, '#124a8a', 'cream', { type: 'friends' });
 
   $('btn-copy-uid').onclick = () => {
     navigator.clipboard?.writeText(net.myUid).catch(() => {});
-    toast('Copied your Friend ID: ' + net.myUid);
+    toast('Copied ID: ' + net.myUid);
   };
   $('btn-add-fid').onclick = () => {
     const uid = normalizeUid($('add-fid-input').value);
-    if (uid.length < 5) return toast('Enter a valid 6-character Friend ID');
-    if (uid === net.myUid) return toast("That's your own Friend ID!");
-    if (isFriend(uid)) return toast('Already in your friends list!');
+    if (uid.length < 5) return toast('Enter a valid Friend ID');
+    if (uid === net.myUid) return toast("That's your own ID!");
+    if (isFriend(uid)) return toast('Already added!');
     sendFriendReqTo(uid, uid, 0);
     $('add-fid-input').value = '';
   };
-  $('btn-fr-roomcode').onclick = () => { closeModal(); openOnlineLobby(); };
+  wireFriendsRowEvents($('modal-friends-list'), showFriendsModal);
   $('m-close').onclick = closeModal;
-
-  document.querySelectorAll('[data-inv-yes]').forEach((b) => {
-    b.onclick = () => {
-      const inv = pendingInvites[Number(b.dataset.invYes)];
-      if (inv) { pendingInvites = pendingInvites.filter((i) => i !== inv); refreshFriendsBadge(); showInvitePopup(inv); $('inv-join')?.click(); }
-    };
-  });
-  document.querySelectorAll('[data-inv-no]').forEach((b) => {
-    b.onclick = () => { pendingInvites.splice(Number(b.dataset.invNo), 1); refreshFriendsBadge(); showFriendsModal(); };
-  });
-  document.querySelectorAll('[data-req-yes]').forEach((b) => {
-    b.onclick = () => {
-      const r = pendingFriendReqs[Number(b.dataset.reqYes)];
-      if (r) {
-        addFriendLocal(r.fromUid, r.fromName, r.avatarIdx || 0);
-        net.acceptFriendRequest(r.fromUid);
-        pendingFriendReqs.splice(Number(b.dataset.reqYes), 1);
-        refreshFriendsBadge();
-        showFriendsModal();
-      }
-    };
-  });
-  document.querySelectorAll('[data-req-no]').forEach((b) => {
-    b.onclick = () => { pendingFriendReqs.splice(Number(b.dataset.reqNo), 1); refreshFriendsBadge(); showFriendsModal(); };
-  });
-  document.querySelectorAll('[data-inv-fr]').forEach((b) => {
-    b.onclick = () => { const f = friends[Number(b.dataset.invFr)]; if (f) inviteFriendDirect(f); };
-  });
-  document.querySelectorAll('[data-del-fr]').forEach((b) => {
-    b.onclick = () => {
-      friends.splice(Number(b.dataset.delFr), 1);
-      saveFriends();
-      showFriendsModal();
-    };
-  });
 }
 
 function showProfileModal(firstTime = false) {
@@ -2033,7 +2080,18 @@ function showSettingsModal() {
 $('btn-home-groups').onclick = () => { sfx.click(); showFriendsModal(); };
 $('btn-home-settings').onclick = () => { sfx.click(); showSettingsModal(); };
 $('btn-version-pill').onclick = showUpdateModal;
-$('btn-lobby-invite').onclick = () => { sfx.click(); showFriendsModal(); };
+$('lobby-my-uid').onclick = () => {
+  navigator.clipboard?.writeText(net.myUid).catch(() => {});
+  toast('Copied your ID: ' + net.myUid);
+};
+$('btn-lobby-add-fid').onclick = () => {
+  const uid = normalizeUid($('lobby-add-fid').value);
+  if (uid.length < 5) return toast('Enter a valid Friend ID');
+  if (uid === net.myUid) return toast("That's your own ID!");
+  if (isFriend(uid)) return toast('Already added!');
+  sendFriendReqTo(uid, uid, 0);
+  $('lobby-add-fid').value = '';
+};
 
 $('btn-resume-save').onclick = () => {
   try {
@@ -2057,8 +2115,8 @@ $('btn-resume-save').onclick = () => {
 
 $('btn-mode-cpu').onclick = () => { sfx.click(); openLocalLobby('cpu'); };
 $('btn-mode-local').onclick = () => { sfx.click(); openLocalLobby('local'); };
-$('btn-mode-online').onclick = () => { sfx.click(); openOnlineLobby(); };
-$('btn-mode-friends').onclick = () => { sfx.click(); showFriendsModal(); };
+$('btn-mode-online').onclick = () => { sfx.click(); openOnlineLobby({ autoHost: false }); };
+$('btn-mode-friends').onclick = () => { sfx.click(); openOnlineLobby({ autoHost: true }); };
 
 $('btn-lobby-back').onclick = () => { net.destroy(); showScreen('home'); };
 $('btn-pc-minus').onclick = () => { if (localSetup.count > 2) { localSetup.count--; renderLocalLobby(); } };
@@ -2085,26 +2143,14 @@ $('btn-start-local').onclick = () => {
   scheduleBotIfNeeded();
 };
 
-$('tab-host').onclick = () => {
-  $('tab-host').classList.add('active');
-  $('tab-join').classList.remove('active');
-  $('online-host-box').classList.remove('hidden');
-  $('online-join-box').classList.add('hidden');
-};
-$('tab-join').onclick = () => {
-  $('tab-join').classList.add('active');
-  $('tab-host').classList.remove('active');
-  $('online-join-box').classList.remove('hidden');
-  $('online-host-box').classList.add('hidden');
-};
-
 $('btn-create-room').onclick = async () => {
-  const name = $('online-name').value.trim() || localProfileName || 'Host';
   $('online-status').textContent = 'Creating room...';
   try {
-    await net.hostRoom(name, localAvatarIdx);
+    await net.hostRoom(localProfileName || 'Host', localAvatarIdx);
+    refreshOnlineHeaderUI();
   } catch (err) {
     $('online-status').textContent = '⚠ ' + err.message;
+    refreshOnlineHeaderUI();
   }
 };
 
@@ -2114,17 +2160,8 @@ $('btn-copy-code').onclick = () => {
   toast('Room code copied: ' + code);
 };
 
-$('btn-join-room').onclick = async () => {
-  const name = $('online-name').value.trim() || localProfileName || 'Player';
-  const code = $('join-code-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^QKBIZ(?=[A-Z0-9]{4,})/, '');
-  if (code.length < 4) return toast('Enter a valid room code');
-  $('join-code-input').value = code;
-  $('online-status').textContent = `Connecting to ${code}...`;
-  try {
-    await net.joinRoom(code, name, localAvatarIdx);
-  } catch (err) {
-    $('online-status').textContent = '⚠ ' + err.message;
-  }
+$('btn-join-room').onclick = () => {
+  joinRoomByCode($('join-code-input').value);
 };
 
 $('btn-start-online').onclick = () => {

@@ -135,8 +135,8 @@ export const SVG_ICONS = {
   </svg>`,
 
   gearIcon: `<svg viewBox="0 0 44 44" fill="none" style="width:100%;height:100%;">
-    <path d="M18.6 3h6.8l1 5.4a14 14 0 0 1 3.8 1.6l4.7-3.1 4.8 4.8-3.1 4.7a14 14 0 0 1 1.6 3.8l5.4 1v6.8l-5.4 1a14 14 0 0 1-1.6 3.8l3.1 4.7-4.8 4.8-4.7-3.1a14 14 0 0 1-3.8 1.6l-1 5.4h-6.8l-1-5.4a14 14 0 0 1-3.8-1.6l-4.7 3.1-4.8-4.8 3.1-4.7a14 14 0 0 1-1.6-3.8L.4 25.4v-6.8l5.4-1a14 14 0 0 1 1.6-3.8L4.3 9.1l4.8-4.8 4.7 3.1a14 14 0 0 1 3.8-1.6l1-5.4z" fill="#f3f7fc" transform="translate(0,0) scale(0.95) translate(1,1)"/>
-    <circle cx="22" cy="22" r="7.2" fill="#1d77ce"/>
+    <path d="M18.6 3h6.8l1 5.4a14 14 0 0 1 3.8 1.6l4.7-3.1 4.8 4.8-3.1 4.7a14 14 0 0 1 1.6 3.8l5.4 1v6.8l-5.4 1a14 14 0 0 1-1.6 3.8l3.1 4.7-4.8 4.8-4.7-3.1a14 14 0 0 1-3.8 1.6l-1 5.4h-6.8l-1-5.4a14 14 0 0 1-3.8-1.6l-4.7 3.1-4.8-4.8 3.1-4.7a14 14 0 0 1-1.6-3.8L.4 25.4v-6.8l5.4-1a14 14 0 0 1 1.6-3.8L4.3 9.1l4.8-4.8 4.7 3.1a14 14 0 0 1 3.8-1.6l1-5.4z" fill="#e8eef6" transform="translate(0,0) scale(0.95) translate(1,1)"/>
+    <circle cx="22" cy="22" r="7.2" fill="#0d3559"/>
   </svg>`,
 };
 
@@ -418,23 +418,23 @@ export function makeCashSVG(cls = 'cash-ico') {
 // Multi-canopy 3D SVG tree cluster matching center lawn art
 export function makeTreeSVG(variant = 0) {
   const palettes = [
-    ['#b4ff42', '#64cb0e', '#328208'],
-    ['#a5f738', '#59be0b', '#2b7306'],
-    ['#c0ff52', '#6fd412', '#388e0a'],
+    ['#8bd62c', '#47940c', '#205204'],
+    ['#7ec826', '#3f860a', '#1c4704'],
+    ['#95de34', '#509e0e', '#245c05'],
   ];
   const [hi, mid, lo] = palettes[variant % palettes.length];
   const id = `tr_${variant}`;
   return `<svg viewBox="0 0 64 56" fill="none" style="width:100%;height:100%;overflow:visible;">
     <defs>
-      <radialGradient id="${id}_a" cx="35%" cy="30%" r="70%">
-        <stop offset="0%" stop-color="${hi}"/><stop offset="55%" stop-color="${mid}"/><stop offset="100%" stop-color="${lo}"/>
+      <radialGradient id="${id}_a" cx="32%" cy="28%" r="72%">
+        <stop offset="0%" stop-color="${hi}"/><stop offset="52%" stop-color="${mid}"/><stop offset="100%" stop-color="${lo}"/>
       </radialGradient>
     </defs>
-    <ellipse cx="36" cy="41.5" rx="22.5" ry="13.5" fill="rgba(8,18,6,0.48)"/>
+    <ellipse cx="38" cy="43" rx="23" ry="13.5" fill="rgba(4,12,4,0.58)"/>
     <circle cx="21" cy="30" r="13.5" fill="url(#${id}_a)"/>
     <circle cx="42" cy="31" r="12.5" fill="url(#${id}_a)"/>
     <circle cx="31" cy="21" r="15" fill="url(#${id}_a)"/>
-    <circle cx="26" cy="17" r="4.8" fill="rgba(235,255,180,0.55)"/>
+    <circle cx="26" cy="17" r="4.8" fill="rgba(225,250,165,0.42)"/>
   </svg>`;
 }
 
@@ -1123,8 +1123,8 @@ function flashJailCage(board) {
   const jail = board?.querySelector('.jail-box');
   if (!jail) return;
   jail.animate([
-    { backgroundColor: '#f5f8fc' },
-    { backgroundColor: '#ff5252', offset: 0.25 },
-    { backgroundColor: '#f5f8fc' },
+    { backgroundColor: '#dde4ec' },
+    { backgroundColor: '#e53935', offset: 0.25 },
+    { backgroundColor: '#dde4ec' },
   ], { duration: 680, easing: 'ease-out' });
 }

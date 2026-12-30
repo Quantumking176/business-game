@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light only" />
   <meta name="supported-color-schemes" content="light only" />
-  <meta name="theme-color" content="#1a76cc" />
+  <meta name="theme-color" content="#0d3559" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -83,7 +83,7 @@
       <div class="home-footer">
         <button class="resume-pill hidden" id="btn-resume-save">▶ RESUME SAVED GAME</button>
         <button class="version-pill" id="btn-version-pill">
-          <span id="version-label">v4.2.0</span> · Tap to Check Updates
+          <span id="version-label">v4.3.0</span> · Tap to Check Updates
         </button>
       </div>
     </div>
@@ -113,39 +113,42 @@
       </div>
 
       <div id="lobby-online-panel" class="lobby-panel hidden">
-        <div class="online-tabs">
-          <button class="tab-btn active" id="tab-host">Host Room</button>
-          <button class="tab-btn" id="tab-join">Join Room</button>
+        <!-- Quick 1-row Join by Code (no tabs!) -->
+        <div class="join-bar" id="online-join-bar">
+          <input type="text" id="join-code-input" maxlength="12" placeholder="Enter Room Code" autocomplete="off" />
+          <button class="join-bar-btn" id="btn-join-room">JOIN</button>
         </div>
 
-        <div class="panel-row">
-          <label>Your Name</label>
-          <input type="text" id="online-name" maxlength="14" placeholder="Enter your name" />
-        </div>
+        <!-- Single Create Room CTA (hidden once hosting/joined) -->
+        <button class="big-btn blue" id="btn-create-room">CREATE ROOM</button>
 
-        <div id="online-host-box">
-          <button class="big-btn blue" id="btn-create-room">CREATE ROOM</button>
-          <div id="room-code-card" class="room-code-card hidden">
-            <div class="rc-label">Invite saved friends directly or share code (up to 7):</div>
-            <div class="rc-code" id="room-code-display">-----</div>
-            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-              <button class="small-btn" id="btn-copy-code">📋 Copy Code</button>
-              <button class="small-btn green-pill" id="btn-lobby-invite">💌 Invite Friends</button>
+        <!-- Active Room Card (compact code + copy/share) -->
+        <div id="room-code-card" class="room-code-card hidden">
+          <div class="rc-top">
+            <div>
+              <div class="rc-label">ROOM CODE</div>
+              <div class="rc-code" id="room-code-display">-----</div>
             </div>
+            <button class="small-btn" id="btn-copy-code">📋 Copy</button>
           </div>
-        </div>
-
-        <div id="online-join-box" class="hidden">
-          <div class="panel-row">
-            <label>Room Code</label>
-            <input type="text" id="join-code-input" maxlength="12" placeholder="e.g. AB7K2" style="text-transform:uppercase;letter-spacing:3px;font-weight:800;text-align:center;" />
-          </div>
-          <button class="big-btn green" id="btn-join-room">JOIN ROOM</button>
         </div>
 
         <div id="online-status" class="online-status"></div>
         <div id="online-player-list" class="online-player-list"></div>
-        <button class="big-btn orange hidden" id="btn-start-online">START ONLINE GAME</button>
+        <button class="big-btn orange hidden" id="btn-start-online">START GAME</button>
+
+        <!-- Inline Friends Section (1-tap invite without extra popups!) -->
+        <div class="lobby-friends-sec">
+          <div class="lf-head">
+            <span>Friends</span>
+            <button type="button" class="my-id-chip" id="lobby-my-uid" title="Tap to copy your ID">ID: ------</button>
+          </div>
+          <div class="add-friend-row compact">
+            <input type="text" id="lobby-add-fid" maxlength="8" placeholder="Add Friend ID" autocomplete="off" />
+            <button type="button" class="friend-mini-btn add-solid" id="btn-lobby-add-fid">ADD</button>
+          </div>
+          <div id="lobby-friends-list" class="friends-list compact"></div>
+        </div>
       </div>
     </div>
   </section>
