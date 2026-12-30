@@ -6,6 +6,9 @@ import {
   performRoll,
   performBuy,
   performPassBuy,
+  startAuction,
+  placeAuctionBid,
+  foldAuction,
   performBuild,
   performSellHouse,
   performMortgage,
@@ -140,6 +143,15 @@ function handleIntent(actorId, action, payload = {}) {
   } else if (action === 'PASS') {
     if (cp.id !== actorId) return;
     performPassBuy(state);
+  } else if (action === 'START_AUCTION') {
+    if (cp.id !== actorId) return;
+    startAuction(state);
+  } else if (action === 'AUCTION_BID') {
+    placeAuctionBid(state, actorId, payload.amount);
+  } else if (action === 'AUCTION_FOLD') {
+    foldAuction(state, actorId);
+  } else if (action === 'DISMISS_BOUGHT') {
+    state.lastBought = null;
   } else if (action === 'PAY_JAIL') {
     if (cp.id !== actorId) return;
     if (performPayJail(state)) events.push({ type: 'pay' });
@@ -422,7 +434,7 @@ function renderGame(hidePawnPlayerId = null) {
   const highlights = getHighlightedTiles();
   const cp = currentPlayer(state);
 
-  // Tiles: owner bar, houses/hotel, mortgaged, highlights, pawns
+  // Tiles: owner flag, houses/hotel, mortgaged, highlights, pawns
   const board = $('board');
   for (const t of TILES) {
     const el = board.querySelector(`[data-tid="${t.id}"]`);
@@ -432,8 +444,9 @@ function renderGame(hidePawnPlayerId = null) {
     const prop = state.properties[t.id];
     el.classList.toggle('mortgaged', !!prop?.mortgaged);
 
-    // Owner colored bar
+    // Owner colored bar & lawn flag tab
     let bar = el.querySelector('.owner-bar');
+    let flag = el.querySelector('.owner-flag');
     if (prop?.owner) {
       const owner = getPlayer(state, prop.owner);
       if (!bar) {
@@ -442,8 +455,15 @@ function renderGame(hidePawnPlayerId = null) {
         el.appendChild(bar);
       }
       bar.style.background = owner?.color || '#000';
-    } else if (bar) {
-      bar.remove();
+      if (!flag) {
+        flag = document.createElement('div');
+        flag.className = 'owner-flag';
+        el.appendChild(flag);
+      }
+      flag.style.background = owner?.color || '#000';
+    } else {
+      if (bar) bar.remove();
+      if (flag) flag.remove();
     }
 
     // Houses / Hotel pips on color band
@@ -576,50 +596,190 @@ function renderControls() {
       }
     }
   } else if (state.phase === 'buy' && state.pendingBuy != null) {
-    const tile = TILES[state.pendingBuy];
-    prompt.textContent = `${tile.name} — ₹${tile.price} (Tap city on board for deed)`;
-    const bBtn = document.createElement('button');
-    bBtn.className = 'act-btn buy';
-    bBtn.textContent = `BUY ₹${tile.price}`;
-    bBtn.disabled = cp.cash < tile.price;
-    bBtn.onclick = () => dispatch('BUY');
-    btns.appendChild(bBtn);
-
-    // NO passing allowed — only allow skipping if player genuinely cannot afford it
-    if (cp.cash < tile.price) {
-      const noCashMsg = document.createElement('div');
-      noCashMsg.style.cssText = 'font-size:11px;font-weight:800;color:#ffeb3b;width:100%;text-align:center;';
-      noCashMsg.textContent = 'Not enough cash — mortgage/sell properties or continue';
-      btns.appendChild(noCashMsg);
-      const skipBtn = document.createElement('button');
-      skipBtn.className = 'act-btn pass';
-      skipBtn.textContent = 'CONTINUE';
-      skipBtn.onclick = () => dispatch('PASS');
-      btns.appendChild(skipBtn);
-    }
+    prompt.textContent = 'Make a decision';
+    const vBtn = document.createElement('button');
+    vBtn.className = 'act-btn buy';
+    vBtn.textContent = 'OPEN FOR SALE';
+    vBtn.onclick = () => showForSaleModal(state.pendingBuy);
+    btns.appendChild(vBtn);
+  } else if (state.phase === 'auction' && state.auction) {
+    const a = state.auction;
+    const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
+    prompt.textContent = `Auction: ${bidder?.name || '...'} is bidding...`;
   } else if (state.phase === 'end') {
-    prompt.textContent = `${cp.name}: Finish turn or build/trade`;
+    prompt.textContent = 'Tap Done to end your turn';
     const eBtn = document.createElement('button');
-    eBtn.className = 'act-btn end';
-    eBtn.textContent = 'END TURN →';
+    eBtn.className = 'act-btn buy';
+    eBtn.textContent = 'DONE';
     eBtn.onclick = () => { boardMode = null; dispatch('END_TURN'); };
     btns.appendChild(eBtn);
+  }
+}
+
+// ===== EMBEDDED MINI DEED + VIDEO-EXACT POPUPS =====
+function buildMiniDeedHTML(tileId, priceBadge = false) {
+  const t = TILES[tileId];
+  if (!t) return '';
+  if (t.type === 'property') {
+    const hex = COLOR_GROUPS[t.group].hex;
+    return `<div class="mini-deed">
+      <div class="mini-deed-head" style="background:${hex}">${t.name}</div>
+      <div class="mini-deed-body">
+        <div style="text-align:center;font-size:12px;margin-bottom:2px;">${priceBadge ? `<span style="background:#2e8b22;color:#fff;padding:1px 4px;border-radius:3px;font-size:9px;margin-right:3px;">₹${t.price}</span>` : ''}RENT ₹ ${t.rents[0]}</div>
+        <div class="mini-deed-row"><span>🏠</span><span>₹ ${t.rents[1]}</span></div>
+        <div class="mini-deed-row"><span>🏠🏠</span><span>₹ ${t.rents[2]}</span></div>
+        <div class="mini-deed-row"><span>🏠🏠🏠</span><span>₹ ${t.rents[3]}</span></div>
+        <div class="mini-deed-row"><span>🏠🏠🏠🏠</span><span>₹ ${t.rents[4]}</span></div>
+        <div class="mini-deed-row"><span>🏨</span><span>₹ ${t.rents[5]}</span></div>
+        <div style="text-align:center;font-size:8.5px;margin-top:2px;color:#555;">Build ₹${t.buildCost} · Mortgage ₹${t.mortgage}</div>
+      </div>
+    </div>`;
+  }
+  if (t.type === 'station') {
+    return `<div class="mini-deed">
+      <div class="mini-deed-head" style="background:#455a64">${t.name}</div>
+      <div class="mini-deed-body">
+        <div style="text-align:center;font-size:12px;margin-bottom:4px;">RENT ₹ 25</div>
+        <div class="mini-deed-row"><span>2 stations</span><span>₹ 50</span></div>
+        <div class="mini-deed-row"><span>3 stations</span><span>₹ 100</span></div>
+        <div class="mini-deed-row"><span>4 stations</span><span>₹ 200</span></div>
+        <div style="text-align:center;font-size:8.5px;margin-top:4px;color:#555;">Mortgage ₹${t.mortgage}</div>
+      </div>
+    </div>`;
+  }
+  return `<div class="mini-deed">
+    <div class="mini-deed-head" style="background:#0277bd">${t.name}</div>
+    <div class="mini-deed-body" style="text-align:center;padding:8px 6px;">
+      <div>1 owned: <b>4×</b> dice</div>
+      <div style="margin-top:4px;">2 owned: <b>10×</b> dice</div>
+      <div style="font-size:8.5px;margin-top:6px;color:#555;">Mortgage ₹${t.mortgage}</div>
+    </div>
+  </div>`;
+}
+
+let boughtTimer = null;
+function showForSaleModal(tileId) {
+  const t = TILES[tileId];
+  const cp = currentPlayer(state);
+  const canBuy = cp && cp.cash >= t.price;
+  openModal(`
+    <div class="modal-title">FOR SALE</div>
+    <div class="popup-split">
+      ${buildMiniDeedHTML(tileId)}
+      <div class="popup-side">
+        <div class="price-callout">FOR ₹ ${t.price}</div>
+        <button class="auc-btn buy" id="fs-buy" ${canBuy ? '' : 'disabled style="opacity:0.5"'}>BUY</button>
+        <button class="auc-btn red" id="fs-auc">AUCTION</button>
+      </div>
+    </div>
+  `, '#ef6c00', 'cream');
+  $('fs-buy').onclick = () => { if (canBuy) { closeModal(); dispatch('BUY'); } };
+  $('fs-auc').onclick = () => { closeModal(); dispatch('START_AUCTION'); };
+}
+
+function showLandBoughtModal(lb) {
+  const buyer = getPlayer(state, lb.playerId);
+  if (!buyer) return;
+  openModal(`
+    <div class="modal-title">LAND BOUGHT</div>
+    <div class="popup-split">
+      ${buildMiniDeedHTML(lb.tileId)}
+      <div class="popup-side">
+        <div class="tag-bought">₹ ${lb.price}</div>
+        <div style="font-size:32px;line-height:1;">${buyer.emoji}</div>
+        <div class="buyer-pill" style="background:${buyer.color}">${buyer.name}</div>
+      </div>
+    </div>
+  `, '#ef6c00', 'cream');
+  clearTimeout(boughtTimer);
+  boughtTimer = setTimeout(() => {
+    if (state?.lastBought?.ts === lb.ts) {
+      closeModal();
+      state.lastBought = null;
+    }
+  }, 1900);
+}
+
+function showAuctionModal() {
+  const a = state?.auction;
+  if (!a) return;
+  const bidderId = a.activeIds[a.bidderIdx];
+  const bidder = getPlayer(state, bidderId);
+  if (!bidder) return;
+  const minBid = Math.min(bidder.cash, a.highBid + 1);
+  const canBid = bidder.cash > a.highBid;
+  const isMyTurn = state.mode === 'online' ? bidder.id === net.myPlayerId : !bidder.isBot;
+
+  const histHtml = a.history.length
+    ? a.history.map((h, i) => `<div class="bid-pill ${i === 0 ? 'top' : ''}" ${i === 0 ? `style="background:${h.color}"` : ''}>${h.name} : ₹ ${h.amount}</div>`).join('')
+    : '<div class="bid-pill">No bids yet</div>';
+
+  openModal(`
+    <div class="modal-title">AUCTION</div>
+    <div class="popup-split" style="align-items:start;">
+      ${buildMiniDeedHTML(a.tileId, true)}
+      <div class="popup-side">
+        <div style="font-size:12px;font-weight:900;color:${bidder.color}">${bidder.name} <span style="font-weight:700;color:#666">is bidding...</span></div>
+        <div class="bid-hist">${histHtml}</div>
+      </div>
+    </div>
+    ${isMyTurn ? `
+      <div class="bid-controls">
+        <div class="bid-amount-box" id="auc-val">₹ ${minBid}</div>
+        <input type="range" class="bid-slider" id="auc-slider" min="${minBid}" max="${Math.max(minBid, bidder.cash)}" value="${minBid}" ${canBid ? '' : 'disabled'} />
+        <div class="bid-btns">
+          <button class="auc-btn buy" id="auc-bid" ${canBid ? '' : 'disabled style="opacity:0.5"'}>BID</button>
+          <button class="auc-btn red" id="auc-fold">FOLD</button>
+        </div>
+      </div>
+    ` : `<div style="text-align:center;margin-top:10px;font-weight:800;font-size:12px;color:#555;">Waiting for ${bidder.name}...</div>`}
+  `, '#ef6c00', 'cream');
+
+  if (isMyTurn) {
+    const sl = $('auc-slider');
+    sl.oninput = () => { $('auc-val').textContent = '₹ ' + sl.value; };
+    $('auc-bid').onclick = () => {
+      const amt = Number(sl.value);
+      if (state.mode === 'online' && !net.isHost) net.sendAction('AUCTION_BID', { amount: amt });
+      else handleIntent(bidder.id, 'AUCTION_BID', { amount: amt });
+    };
+    $('auc-fold').onclick = () => {
+      if (state.mode === 'online' && !net.isHost) net.sendAction('AUCTION_FOLD');
+      else handleIntent(bidder.id, 'AUCTION_FOLD');
+    };
   }
 }
 
 // ===== POPUPS =====
 function checkPendingPopups() {
   if (!state) return;
+  if (state.mode !== 'online') {
+    try { localStorage.setItem('biz_autosave', JSON.stringify(state)); } catch {}
+  }
+
+  if (state.lastBought) {
+    showLandBoughtModal(state.lastBought);
+    return;
+  }
+  if (state.phase === 'auction' && state.auction) {
+    showAuctionModal();
+    return;
+  }
+  if (state.phase === 'buy' && state.pendingBuy != null && canActNow()) {
+    showForSaleModal(state.pendingBuy);
+    return;
+  }
   if (state.pendingCard) {
     const c = state.pendingCard;
     const isChance = c.deck === 'chance';
     openModal(`
-      <div class="modal-title" style="background:${isChance ? '#c62828' : '#1565c0'}">
-        ${isChance ? '📢 CHANCE' : '🎁 COMMUNITY CHEST'}
+      <div class="modal-title">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
+      <div class="card-inner-frame ${isChance ? '' : 'chest'}">
+        <div class="card-inner-title">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
+        <div class="card-inner-text">${c.text}</div>
       </div>
-      <div style="text-align:center;font-size:16px;font-weight:800;padding:12px 4px;">${c.text}</div>
       <button class="modal-close" id="btn-card-ok">OK</button>
-    `, isChance ? '#c62828' : '#1565c0');
+    `, '#ef6c00', 'cream');
     $('btn-card-ok').onclick = () => {
       closeModal();
       dispatch('DISMISS_CARD');
@@ -963,6 +1123,26 @@ async function silentUpdateCheck() {
 function scheduleBotIfNeeded() {
   clearTimeout(botTimer);
   if (!state || state.phase === 'gameover' || state.mode === 'online') return;
+
+  // Handle fair bot bidding during Auction
+  if (state.phase === 'auction' && state.auction) {
+    const a = state.auction;
+    const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
+    if (!bidder || !bidder.isBot) return;
+    const tile = TILES[a.tileId];
+    botTimer = setTimeout(() => {
+      if (!state?.auction) return;
+      const maxWilling = Math.min(bidder.cash, Math.floor(tile.price * 1.15));
+      if (a.highBid + 5 <= maxWilling && bidder.cash > a.highBid) {
+        const nextBid = Math.min(maxWilling, a.highBid + Math.max(1, Math.floor(tile.price * 0.08)));
+        handleIntent(bidder.id, 'AUCTION_BID', { amount: nextBid });
+      } else {
+        handleIntent(bidder.id, 'AUCTION_FOLD');
+      }
+    }, 800);
+    return;
+  }
+
   const cp = currentPlayer(state);
   if (!cp || !cp.isBot || cp.bankrupt) return;
 
@@ -988,7 +1168,7 @@ function scheduleBotIfNeeded() {
     } else if (state.phase === 'buy') {
       const tile = TILES[state.pendingBuy];
       if (tile && cp.cash >= tile.price) handleIntent(cp.id, 'BUY');
-      else handleIntent(cp.id, 'PASS');
+      else handleIntent(cp.id, 'START_AUCTION');
     } else if (state.phase === 'end') {
       const buildable = getBuildableTiles(state, cp.id);
       if (buildable.length && cp.cash >= TILES[buildable[0]].buildCost + 120) {

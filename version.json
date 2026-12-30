@@ -1,6 +1,6 @@
 {
-  "version": "1.2.0",
-  "build": 3,
+  "version": "2.0.0",
+  "build": 4,
   "released": "2026-12-30",
-  "notes": "Redesigned board, center lawn, radial trees, vertical-text tiles, corner badges, action bar, player cards, and dice to match the exact requested HTML/CSS design."
+  "notes": "Full video-matched gameplay & UI: FOR SALE / LAND BOUGHT / AUCTION modals with slider & bid history, CHANCE/CHEST card popup, owned tile lawn flags, blurred tumbling dice animation, green DONE button, and auto-save."
 }

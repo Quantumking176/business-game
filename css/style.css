@@ -866,7 +866,10 @@ html, body {
   color: #a8d45f;
   font-size: 12px;
 }
-.dice-box.rolling .die { animation: diceTumble 0.14s linear infinite; }
+.dice-box.rolling .die {
+  animation: diceTumble 0.14s linear infinite;
+  filter: blur(2.2px);
+}
 @keyframes diceTumble {
   0%   { transform: rotate(0deg)   scale(1.08); }
   25%  { transform: rotate(16deg)  scale(0.94) translateY(-4px); }
@@ -951,7 +954,147 @@ html, body {
   position: relative;
 }
 .modal-box.cream {
-  background: linear-gradient(180deg, #f3e9c8, #dfd0a0);
+  background: linear-gradient(180deg, #fff6d6, #f2e1a6);
+  border: 4px solid #ef6c00;
+  max-width: 340px;
+}
+.modal-box.cream .modal-title {
+  background: linear-gradient(180deg, #ff8f2b, #e65100);
+  border-radius: 12px 12px 45% 45% / 12px 12px 12px 12px;
+  letter-spacing: 0.5px;
+}
+
+/* Video-exact FOR SALE / LAND BOUGHT / AUCTION layouts */
+.popup-split {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.mini-deed {
+  background: #fff;
+  border: 2px solid #999;
+  border-radius: 4px;
+  overflow: hidden;
+  color: #333;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+}
+.mini-deed-head {
+  padding: 5px 4px;
+  text-align: center;
+  color: #fff;
+  font-weight: 900;
+  font-size: 11px;
+  line-height: 1.1;
+}
+.mini-deed-body { padding: 5px 6px; font-size: 10px; font-weight: 800; }
+.mini-deed-row { display: flex; justify-content: space-between; padding: 1px 0; }
+.popup-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.price-callout { font-size: 18px; font-weight: 900; color: #2e8b22; }
+.tag-bought {
+  background: #2e8b22;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 6px;
+  transform: rotate(-8deg);
+  box-shadow: 0 3px 6px rgba(0,0,0,0.25);
+}
+.buyer-pill {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  padding: 4px 16px;
+  border-radius: 6px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+}
+
+.auc-btn {
+  width: 100%;
+  border: 1px solid rgba(0,0,0,0.25);
+  border-radius: 7px;
+  padding: 9px 10px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff;
+  cursor: pointer;
+  text-transform: uppercase;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.4), 0 3px 0 rgba(0,0,0,0.3);
+}
+.auc-btn.buy  { background: linear-gradient(180deg, #47cc1e, #1b7f0a); }
+.auc-btn.red  { background: linear-gradient(180deg, #ef5350, #b71c1c); }
+
+.bid-hist { display: flex; flex-direction: column; gap: 4px; width: 100%; max-height: 92px; overflow-y: auto; }
+.bid-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #efe3b5;
+  color: #7c5616;
+  text-align: center;
+}
+.bid-pill.top { color: #fff; font-size: 12.5px; }
+
+.bid-controls {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.bid-amount-box {
+  background: #2e8b22;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 900;
+  padding: 4px 22px;
+  border-radius: 6px;
+}
+.bid-slider { width: 100%; accent-color: #2e8b22; }
+.bid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+
+.card-inner-frame {
+  background: #fff;
+  border: 3px solid #d62828;
+  border-radius: 4px;
+  padding: 20px 14px;
+  text-align: center;
+  margin: 6px 2px;
+}
+.card-inner-frame.chest { border-color: #1565c0; }
+.card-inner-title { font-size: 20px; font-weight: 900; color: #d62828; margin-bottom: 14px; }
+.card-inner-frame.chest .card-inner-title { color: #1565c0; }
+.card-inner-text { font-size: 14px; font-weight: 800; color: #b71c1c; text-transform: uppercase; line-height: 1.35; }
+.card-inner-frame.chest .card-inner-text { color: #0d47a1; }
+
+/* Owned tile colored lawn flag (matches video frame_04 - late_04) */
+.owner-flag {
+  position: absolute;
+  width: 10px;
+  height: 7px;
+  border: 1px solid #1b2a36;
+  z-index: 4;
+  border-radius: 1px;
+}
+.tile.bottom .owner-flag { top: -1px; left: 50%; transform: translateX(-50%); }
+.tile.top    .owner-flag { bottom: -1px; left: 50%; transform: translateX(-50%); }
+.tile.left   .owner-flag { right: -1px; top: 50%; transform: translateY(-50%); width: 7px; height: 10px; }
+.tile.right  .owner-flag { left: -1px; top: 50%; transform: translateY(-50%); width: 7px; height: 10px; }
+
+.saved-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e3f2fd;
+  opacity: 0.9;
+  min-height: 14px;
 }
 .modal-box.player-modal {
   background: linear-gradient(180deg, #e8e6b8, #d2ce8e);

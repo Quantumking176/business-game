@@ -47,6 +47,8 @@ export function createInitialState(playersConfig, mode = 'local') {
     pendingCard: null, // { deck, text, playerId }
     pendingTrade: null, // trade offer object
     pendingDebt: null, // { playerId, creditorId, amount, reason }
+    auction: null, // { tileId, activeIds, bidderIdx, highBid, highBidderId, history: [{playerId, name, color, amount}] }
+    lastBought: null, // { tileId, playerId, price, ts }
     chanceDeck: fairShuffle(CHANCE_CARDS.map((c) => c.id)),
     chestDeck: fairShuffle(CHEST_CARDS.map((c) => c.id)),
     turnNumber: 1,
@@ -525,6 +527,7 @@ export function performBuy(state) {
   player.cash -= tile.price;
   prop.owner = player.id;
   addLog(state, `${player.name} bought ${tile.name} for ₹${tile.price}.`);
+  state.lastBought = { tileId: tile.id, playerId: player.id, price: tile.price, ts: Date.now() };
   state.pendingBuy = null;
   state.phase = state.lastDice?.isDouble && !player.inJail ? 'roll' : 'end';
   return true;
@@ -538,6 +541,85 @@ export function performPassBuy(state) {
   state.pendingBuy = null;
   state.phase = state.lastDice?.isDouble && !player.inJail ? 'roll' : 'end';
   return true;
+}
+
+export function startAuction(state) {
+  if (state.phase !== 'buy' || state.pendingBuy == null) return false;
+  const tileId = state.pendingBuy;
+  const tile = TILES[tileId];
+  const eligible = state.players.filter((p) => !p.bankrupt && p.cash > 0).map((p) => p.id);
+  if (eligible.length === 0) {
+    state.pendingBuy = null;
+    state.phase = state.lastDice?.isDouble && !currentPlayer(state).inJail ? 'roll' : 'end';
+    return false;
+  }
+  const startIdx = Math.max(0, eligible.indexOf(currentPlayer(state).id));
+  state.pendingBuy = null;
+  state.phase = 'auction';
+  state.auction = {
+    tileId,
+    activeIds: eligible,
+    bidderIdx: startIdx,
+    highBid: 0,
+    highBidderId: null,
+    history: [],
+  };
+  addLog(state, `Auction started for ${tile.name}!`);
+  return true;
+}
+
+export function placeAuctionBid(state, playerId, amount) {
+  const a = state.auction;
+  if (state.phase !== 'auction' || !a) return false;
+  if (a.activeIds[a.bidderIdx] !== playerId) return false;
+  const player = getPlayer(state, playerId);
+  const bid = Math.floor(Number(amount));
+  if (!player || bid <= a.highBid || bid > player.cash) return false;
+
+  a.highBid = bid;
+  a.highBidderId = playerId;
+  a.history.unshift({ playerId, name: player.name, color: player.color, amount: bid });
+  if (a.history.length > 6) a.history.pop();
+  a.bidderIdx = (a.bidderIdx + 1) % a.activeIds.length;
+  return true;
+}
+
+export function foldAuction(state, playerId) {
+  const a = state.auction;
+  if (state.phase !== 'auction' || !a) return false;
+  const pos = a.activeIds.indexOf(playerId);
+  if (pos === -1 || pos !== a.bidderIdx) return false;
+
+  a.activeIds.splice(pos, 1);
+  if (a.activeIds.length === 0) {
+    finishAuction(state);
+    return true;
+  }
+  if (a.activeIds.length === 1 && a.highBidderId) {
+    finishAuction(state);
+    return true;
+  }
+  a.bidderIdx = a.bidderIdx % a.activeIds.length;
+  return true;
+}
+
+function finishAuction(state) {
+  const a = state.auction;
+  const tile = TILES[a.tileId];
+  if (a.highBidderId && a.highBid > 0) {
+    const winner = getPlayer(state, a.highBidderId);
+    if (winner && winner.cash >= a.highBid) {
+      winner.cash -= a.highBid;
+      state.properties[a.tileId].owner = winner.id;
+      addLog(state, `${winner.name} won ${tile.name} at auction for ₹${a.highBid}!`);
+      state.lastBought = { tileId: a.tileId, playerId: winner.id, price: a.highBid, ts: Date.now() };
+    }
+  } else {
+    addLog(state, `No bids for ${tile.name}.`);
+  }
+  state.auction = null;
+  const cp = currentPlayer(state);
+  state.phase = state.lastDice?.isDouble && !cp.inJail ? 'roll' : 'end';
 }
 
 export function performBuild(state, tileId, actorId = null) {
