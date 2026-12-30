@@ -1,6 +1,6 @@
 {
-  "version": "4.3.0",
-  "build": 10,
+  "version": "4.4.0",
+  "build": 11,
   "released": "2026-12-30",
-  "notes": "Simplified 1-screen Online Room & Friends flow (no Host/Join tabs, no duplicate name box, no extra invite modal — direct inline room code, 1-tap Join bar, tap-to-copy Friend ID, inline Friends list with 1-tap Invite, and Play With Friends auto-creates a room immediately), plus richer realistic tabletop lighting, deeper shadows, and tactile cardstock/felt/turf/ivory textures (calmer, less blindingly bright)."
+  "notes": "Trade modal now shows mini property/station/utility deed cards & cash card instead of plain names, adds animated 👍 Trade Accepted / 👎 Trade Denied stamp directly on the board for everyone, rebalanced brighter-yet-rich daylight board colors (not too dark, not blinding!), and major 60fps performance fix (removed heavy repeating micro-textures, backdrop blur & software drop-shadow animations)."
 }

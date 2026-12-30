@@ -43,6 +43,7 @@ import {
   animateCashBills,
   showFloatingBanner,
   showCenterNotice,
+  showTradeStamp,
   animateCashCounter,
   burstParticles,
   launchVictoryConfetti,
@@ -422,7 +423,12 @@ function handleIntent(actorId, action, payload = {}) {
     performTradeOffer(state, { ...payload, fromId: actorId });
   } else if (action === 'TRADE_RESPOND') {
     if (state.pendingTrade?.toId === actorId) {
-      performTradeRespond(state, !!payload.accept);
+      const tr = state.pendingTrade;
+      const fromName = getPlayer(state, tr.fromId)?.name || '';
+      const toName = getPlayer(state, tr.toId)?.name || '';
+      if (performTradeRespond(state, !!payload.accept)) {
+        events.push({ type: 'tradeResult', accepted: !!payload.accept, fromName, toName });
+      }
     }
   } else if (action === 'BANKRUPT') {
     if (state.pendingDebt?.playerId === actorId || cp.id === actorId) {
@@ -482,7 +488,7 @@ function pauseCardForReading(deck, text) {
 
 async function handleEvents(events = [], prevCash = null) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice');
+  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice' || e.type === 'tradeResult');
 
   for (const ev of events) {
     if (ev.type === 'dice') {
@@ -497,6 +503,8 @@ async function handleEvents(events = [], prevCash = null) {
       await wait(240);
     } else if (ev.type === 'notice') {
       await showCenterNotice(ev.text, ev.tone || 'info', 1850);
+    } else if (ev.type === 'tradeResult') {
+      await showTradeStamp(ev.accepted, `${ev.toName || 'Player'} ${ev.accepted ? 'accepted' : 'denied'} ${ev.fromName || 'offer'}`);
     } else if (ev.type === 'buy') {
       sfx.buy();
       const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
@@ -1348,6 +1356,28 @@ function showFairnessModal() {
   $('m-close').onclick = closeModal;
 }
 
+function buildTradeCardHTML(tileId, { selected = false, attr = '' } = {}) {
+  const t = TILES[tileId];
+  if (!t) return '';
+  const prop = state?.properties[tileId];
+  const mortgaged = !!prop?.mortgaged;
+  const headBg = t.group ? COLOR_GROUPS[t.group].hex : (t.type === 'station' ? '#546e7a' : '#0277bd');
+  const midInfo = t.type === 'property'
+    ? `Rent ₹${t.rents[0]}`
+    : t.type === 'station'
+      ? `🚆 Station`
+      : (t.icon === 'bulb' ? `💡 4×/10×` : `🚰 4×/10×`);
+  return `<div class="trade-card ${selected ? 'selected' : ''}${mortgaged ? ' is-mort' : ''}" ${attr}>
+    <div class="tc-head" style="background:${headBg}">${esc(t.name.replace('RAILWAY STATION', 'STN').replace('CHHATRAPATI SHIVAJI TERMINUS', 'CST STATION').replace('ELECTRIC COMPANY', 'ELECTRIC').replace('WATER WORKS', 'WATER'))}</div>
+    <div class="tc-body">
+      <div class="tc-price">₹${t.price}</div>
+      <div class="tc-meta">${midInfo}</div>
+      ${mortgaged ? '<div class="tc-mort">MORTGAGED</div>' : ''}
+    </div>
+    ${selected ? '<span class="tc-check">✓</span>' : ''}
+  </div>`;
+}
+
 function showTradeModal() {
   if (!state || !canActNow()) return toast('Wait for your turn to trade');
   const me = currentPlayer(state);
@@ -1355,6 +1385,8 @@ function showTradeModal() {
   if (!others.length) return;
 
   let targetId = others[0].id;
+  let offerCashDraft = 0;
+  let reqCashDraft = 0;
   const offerProps = new Set();
   const reqProps = new Set();
 
@@ -1364,35 +1396,41 @@ function showTradeModal() {
     const tProps = getOwnedTiles(state, targetId).filter((t) => state.properties[t.id].houses === 0);
 
     openModal(`
-      <div class="modal-title" style="background:#e65100">🤝 Trade</div>
-      <div style="margin-bottom:8px;font-size:12px;font-weight:800;">
-        Trade with:
-        <select id="tr-target" style="margin-left:6px;padding:4px 8px;border-radius:8px;font-weight:800;">
-          ${others.map((o) => `<option value="${o.id}" ${o.id === targetId ? 'selected' : ''}>${o.name} (₹${o.cash})</option>`).join('')}
+      <div class="modal-title" style="background:#e65100">🤝 Trade Cards</div>
+      <div style="margin-bottom:6px;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:6px;">
+        <span>With:</span>
+        <select id="tr-target" style="padding:4px 8px;border-radius:8px;border:1.5px solid #9ab4d2;font-weight:800;color:#123c6c;background:#fff;">
+          ${others.map((o) => `<option value="${o.id}" ${o.id === targetId ? 'selected' : ''}>${esc(o.name)} (₹${o.cash})</option>`).join('')}
         </select>
       </div>
       <div class="trade-col">
-        <div style="font-size:12px;font-weight:900;">You Give (${me.name}):</div>
-        <input type="number" id="tr-ocash" min="0" max="${Math.max(0, me.cash)}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #ccc;font-weight:800;" placeholder="Cash ₹" />
-        <div class="trade-prop-list">
-          ${myProps.map((t) => `<span class="trade-chip ${offerProps.has(t.id) ? 'selected' : ''}" data-my="${t.id}">${t.name}</span>`).join('') || '<span style="font-size:11px;opacity:0.6">No unimproved props</span>'}
+        <div class="tc-col-head"><span>You Give (${esc(me.name)})</span><span class="tc-cash-wrap">₹ <input type="number" id="tr-ocash" min="0" max="${Math.max(0, me.cash)}" value="${offerCashDraft}" /></span></div>
+        <div class="trade-card-grid">
+          ${myProps.map((t) => buildTradeCardHTML(t.id, { selected: offerProps.has(t.id), attr: `data-my="${t.id}"` })).join('') || '<span class="tc-empty">No tradable cards</span>'}
         </div>
       </div>
       <div class="trade-col">
-        <div style="font-size:12px;font-weight:900;">You Get (${target.name}):</div>
-        <input type="number" id="tr-rcash" min="0" max="${Math.max(0, target.cash)}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #9ab4d2;font-weight:800;" placeholder="Cash ₹" />
-        <div class="trade-prop-list">
-          ${tProps.map((t) => `<span class="trade-chip ${reqProps.has(t.id) ? 'selected' : ''}" data-req="${t.id}">${t.name}</span>`).join('') || '<span style="font-size:11px;opacity:0.6">No unimproved props</span>'}
+        <div class="tc-col-head"><span>You Get (${esc(target.name)})</span><span class="tc-cash-wrap">₹ <input type="number" id="tr-rcash" min="0" max="${Math.max(0, target.cash)}" value="${reqCashDraft}" /></span></div>
+        <div class="trade-card-grid">
+          ${tProps.map((t) => buildTradeCardHTML(t.id, { selected: reqProps.has(t.id), attr: `data-req="${t.id}"` })).join('') || '<span class="tc-empty">No tradable cards</span>'}
         </div>
       </div>
-      <button class="big-btn green" id="tr-send" style="margin-top:6px;">SEND OFFER</button>
+      <button class="big-btn green" id="tr-send" style="margin-top:4px;padding:10px;">SEND OFFER</button>
       ${peekButtonHTML()}
       <button class="modal-close" id="m-close">CANCEL</button>
     `, '#e65100', 'cream');
 
-    $('tr-target').onchange = (e) => { targetId = e.target.value; reqProps.clear(); renderTrade(); };
+    const saveDrafts = () => {
+      offerCashDraft = Math.max(0, Math.floor(Number($('tr-ocash')?.value) || 0));
+      reqCashDraft = Math.max(0, Math.floor(Number($('tr-rcash')?.value) || 0));
+    };
+    $('tr-ocash').oninput = saveDrafts;
+    $('tr-rcash').oninput = saveDrafts;
+    $('tr-target').onchange = (e) => { saveDrafts(); targetId = e.target.value; reqProps.clear(); renderTrade(); };
     document.querySelectorAll('[data-my]').forEach((el) => {
       el.onclick = () => {
+        sfx.click();
+        saveDrafts();
         const id = Number(el.dataset.my);
         offerProps.has(id) ? offerProps.delete(id) : offerProps.add(id);
         renderTrade();
@@ -1400,14 +1438,17 @@ function showTradeModal() {
     });
     document.querySelectorAll('[data-req]').forEach((el) => {
       el.onclick = () => {
+        sfx.click();
+        saveDrafts();
         const id = Number(el.dataset.req);
         reqProps.has(id) ? reqProps.delete(id) : reqProps.add(id);
         renderTrade();
       };
     });
     $('tr-send').onclick = () => {
-      const offerCash = Math.max(0, Number($('tr-ocash').value) || 0);
-      const requestCash = Math.max(0, Number($('tr-rcash').value) || 0);
+      saveDrafts();
+      const offerCash = offerCashDraft;
+      const requestCash = reqCashDraft;
       closeModal();
       dispatch('TRADE_OFFER', {
         toId: targetId,
@@ -1421,7 +1462,7 @@ function showTradeModal() {
         if (target?.isBot) {
           const valGive = offerCash + [...offerProps].reduce((a, id) => a + TILES[id].price, 0);
           const valTake = requestCash + [...reqProps].reduce((a, id) => a + TILES[id].price, 0);
-          setTimeout(() => handleIntent(target.id, 'TRADE_RESPOND', { accept: valGive >= valTake * 1.05 }), 500);
+          setTimeout(() => handleIntent(target.id, 'TRADE_RESPOND', { accept: valGive >= valTake * 1.05 }), 650);
         } else if (state.pendingTrade) {
           showIncomingTradeModal(state.pendingTrade);
         }
@@ -1435,19 +1476,28 @@ function showTradeModal() {
 function showIncomingTradeModal(tr) {
   const from = getPlayer(state, tr.fromId);
   const to = getPlayer(state, tr.toId);
-  const giveList = [...tr.offerProps.map((id) => TILES[id].name), ...(tr.offerCash ? ['₹' + tr.offerCash] : [])].join(', ') || 'Nothing';
-  const getList = [...tr.requestProps.map((id) => TILES[id].name), ...(tr.requestCash ? ['₹' + tr.requestCash] : [])].join(', ') || 'Nothing';
+  const cashCard = (amt) => amt > 0
+    ? `<div class="trade-card cash-card"><div class="tc-head" style="background:#168a0c">CASH</div><div class="tc-body"><div class="tc-price" style="font-size:13px;color:#126e0a;">₹${amt}</div><div class="tc-meta">Bills</div></div></div>`
+    : '';
+  const giveCards = tr.offerProps.map((id) => buildTradeCardHTML(id)).join('') + cashCard(tr.offerCash);
+  const getCards = tr.requestProps.map((id) => buildTradeCardHTML(id)).join('') + cashCard(tr.requestCash);
 
   openModal(`
     <div class="modal-title" style="background:#1565c0">🤝 Trade Offer</div>
-    <p style="font-size:13px;font-weight:800;text-align:center;">
-      <b>${from?.name}</b> offers to <b>${to?.name}</b>:
+    <p style="font-size:12.5px;font-weight:800;text-align:center;margin-bottom:6px;">
+      <b>${esc(from?.name)}</b> offers to <b>${esc(to?.name)}</b>
     </p>
-    <div class="trade-col"><b>You Receive:</b> ${giveList}</div>
-    <div class="trade-col"><b>You Give:</b> ${getList}</div>
-    <div style="display:flex;gap:8px;margin-top:8px;">
-      <button class="big-btn green" id="tr-yes">ACCEPT</button>
-      <button class="big-btn red" id="tr-no">DECLINE</button>
+    <div class="trade-col">
+      <div class="tc-col-head"><span>👍 You Receive</span></div>
+      <div class="trade-card-grid">${giveCards || '<span class="tc-empty">Nothing</span>'}</div>
+    </div>
+    <div class="trade-col">
+      <div class="tc-col-head"><span>You Give</span></div>
+      <div class="trade-card-grid">${getCards || '<span class="tc-empty">Nothing</span>'}</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
+      <button class="big-btn green" id="tr-yes">👍 ACCEPT</button>
+      <button class="big-btn red" id="tr-no">👎 DENY</button>
     </div>
     ${peekButtonHTML()}
   `, '#1565c0', 'cream');

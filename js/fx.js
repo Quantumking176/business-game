@@ -1119,12 +1119,51 @@ export function pulseTile(board, tileId, color = '#ffeb3b') {
   ], { duration: 520, easing: 'ease-out' });
 }
 
+/**
+ * Prominent animated thumbs up / thumbs down stamp directly on the board after a trade
+ */
+export function showTradeStamp(accepted, subtitle = '') {
+  return new Promise((resolve) => {
+    document.querySelectorAll('.trade-stamp').forEach((n) => n.remove());
+    const anchor = document.querySelector('.center') || document.body;
+    const r = anchor.getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = `trade-stamp ${accepted ? 'ok' : 'no'}`;
+    el.innerHTML = `
+      <div class="ts-thumb">${accepted ? '👍' : '👎'}</div>
+      <div class="ts-label">${accepted ? 'TRADE ACCEPTED' : 'TRADE DENIED'}</div>
+      ${subtitle ? `<div class="ts-sub">${subtitle}</div>` : ''}
+    `;
+    el.style.left = `${r.left + r.width / 2}px`;
+    el.style.top = `${r.top + r.height / 2}px`;
+    document.body.appendChild(el);
+
+    if (accepted) {
+      sfx.buy();
+      burstParticles(anchor, ['#69f0ae', '#ffeb3b', '#ffffff'], 16);
+    } else {
+      sfx.pay();
+    }
+
+    const anim = el.animate([
+      { transform: 'translate(-50%, -50%) scale(0.35) rotate(-14deg)', opacity: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.12) rotate(3deg)', opacity: 1, offset: 0.16 },
+      { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1, offset: 0.8 },
+      { transform: 'translate(-50%, -62%) scale(0.92)', opacity: 0 },
+    ], { duration: 2200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    anim.finished.catch(() => {}).then(() => {
+      el.remove();
+      resolve();
+    });
+  });
+}
+
 function flashJailCage(board) {
   const jail = board?.querySelector('.jail-box');
   if (!jail) return;
   jail.animate([
-    { backgroundColor: '#dde4ec' },
+    { backgroundColor: '#e4ebf2' },
     { backgroundColor: '#e53935', offset: 0.25 },
-    { backgroundColor: '#dde4ec' },
+    { backgroundColor: '#e4ebf2' },
   ], { duration: 680, easing: 'ease-out' });
 }
