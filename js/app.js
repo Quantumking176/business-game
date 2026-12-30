@@ -258,10 +258,10 @@ function animatePawnMove(playerId, from, to) {
       board.querySelectorAll('.pawn-anim').forEach((n) => n.remove());
       curr = (curr + stepDir + 40) % 40;
       count++;
-      const tileEl = board.querySelector(`.tile[data-tid="${curr}"] .pawns-layer`);
+      const tileEl = board.querySelector(`[data-tid="${curr}"] .pawns-layer`);
       if (tileEl) {
         const ghost = document.createElement('span');
-        ghost.className = 'pawn active-pawn hopping pawn-anim';
+        ghost.className = 'pawn-piece active-pawn hopping pawn-anim';
         ghost.style.background = player.color;
         tileEl.appendChild(ghost);
       }
@@ -322,56 +322,61 @@ function tileGridPos(id) {
 
 function buildBoardDOM() {
   const board = $('board');
-  board.querySelectorAll('.tile').forEach((n) => n.remove());
+  board.querySelectorAll('.tile, .corner').forEach((n) => n.remove());
 
   for (const t of TILES) {
     const pos = tileGridPos(t.id);
     const el = document.createElement('div');
-    el.className = `tile ${pos.side}`;
     el.dataset.tid = t.id;
     el.style.gridColumn = pos.col;
     el.style.gridRow = pos.row;
 
     if (t.type === 'go') {
-      el.classList.add('tile-go');
-      el.innerHTML = `<div class="corner-rot"><div style="font-size:6px;font-weight:900">GO</div><div class="c-icon">🟩</div><div style="font-size:5px;font-weight:900">⬅ ₹200</div></div>`;
+      el.className = 'corner corner-go';
+      el.innerHTML = `<div class="corner-badge">GO</div>`;
     } else if (t.type === 'jail') {
-      el.classList.add('tile-jail');
-      el.innerHTML = `<div class="corner-rot"><div style="font-size:4.5px;font-weight:900">IN</div><div class="c-icon">🏛️</div><div style="font-size:5.5px;font-weight:900">JAIL</div></div>`;
+      el.className = 'corner corner-jail';
+      el.innerHTML = `<span class="visit-label">JUST VISITING</span><div class="jail-box">⛓</div>`;
     } else if (t.type === 'parking') {
-      el.classList.add('tile-parking');
-      el.innerHTML = `<div class="corner-rot"><div style="font-size:5px;font-weight:900">FREE</div><div class="c-icon">🚗</div><div style="font-size:4.8px;font-weight:900">PARKING</div></div>`;
+      el.className = 'corner corner-fp';
+      el.innerHTML = `<div class="corner-badge">🚗</div>`;
     } else if (t.type === 'gotojail') {
-      el.classList.add('tile-gotojail');
-      el.innerHTML = `<div class="corner-rot"><div style="font-size:4.8px;font-weight:900">GO TO</div><div class="c-icon">🔗</div><div style="font-size:5.2px;font-weight:900">JAIL</div></div>`;
+      el.className = 'corner corner-gtj';
+      el.innerHTML = `<div class="corner-badge">🔒</div>`;
     } else if (t.type === 'property') {
+      el.className = `tile ${pos.side}`;
       const hex = COLOR_GROUPS[t.group].hex;
       el.innerHTML = `
-        <div class="tile-band" style="background:${hex}" data-band="${t.id}"></div>
-        <div class="tile-body">
-          <div class="t-price">₹${t.price}</div>
-          <div>${t.shortName}</div>
+        <div class="bar" style="background:${hex}" data-band="${t.id}"></div>
+        <div class="tile-text">
+          <span class="price">₹${t.price}</span>
+          <span class="name">${t.shortName.replace(/\n/g, '')}</span>
         </div>`;
     } else if (t.type === 'station') {
+      el.className = `tile ${pos.side}`;
       el.innerHTML = `
-        <div class="tile-body">
-          <div class="t-price">₹${t.price}</div>
-          <div class="t-emoji">🚂</div>
-          <div>STATION</div>
+        <div class="tile-text">
+          <span class="icon-sm">🚆</span>
+          <span class="price">₹${t.price}</span>
+          <span class="name">Station</span>
         </div>`;
     } else if (t.type === 'utility') {
+      el.className = `tile ${pos.side}`;
       el.innerHTML = `
-        <div class="tile-body">
-          <div class="t-price">₹${t.price}</div>
-          <div class="t-emoji">${t.icon === 'bulb' ? '💡' : '🚰'}</div>
-          <div>${t.shortName}</div>
+        <div class="tile-text">
+          <span class="icon-sm">${t.icon === 'bulb' ? '💡' : '🚰'}</span>
+          <span class="price">₹${t.price}</span>
+          <span class="name">${t.shortName}</span>
         </div>`;
     } else if (t.type === 'chance') {
-      el.innerHTML = `<div class="tile-body"><div class="t-emoji">📢</div><div>CHANCE</div></div>`;
+      el.className = `tile ${pos.side}`;
+      el.innerHTML = `<div class="tile-text"><span class="icon-sm">📣</span><span class="name">Chance</span></div>`;
     } else if (t.type === 'chest') {
-      el.innerHTML = `<div class="tile-body"><div class="t-emoji">🎁</div><div>CHEST</div></div>`;
+      el.className = `tile ${pos.side}`;
+      el.innerHTML = `<div class="tile-text"><span class="icon-sm">🧰</span><span class="name">Chest</span></div>`;
     } else if (t.type === 'tax') {
-      el.innerHTML = `<div class="tile-body"><div class="t-emoji">💸</div><div>${t.shortName}</div><div class="t-price">₹${t.amount}</div></div>`;
+      el.className = `tile ${pos.side}`;
+      el.innerHTML = `<div class="tile-text"><span class="icon-sm">💸</span><span class="price">PAY ₹${t.amount}</span><span class="name">${t.shortName}</span></div>`;
     }
 
     const pawnsLayer = document.createElement('div');
@@ -420,7 +425,7 @@ function renderGame(hidePawnPlayerId = null) {
   // Tiles: owner bar, houses/hotel, mortgaged, highlights, pawns
   const board = $('board');
   for (const t of TILES) {
-    const el = board.querySelector(`.tile[data-tid="${t.id}"]`);
+    const el = board.querySelector(`[data-tid="${t.id}"]`);
     if (!el) continue;
 
     el.classList.toggle('highlighted', highlights.includes(t.id));
@@ -456,7 +461,7 @@ function renderGame(hidePawnPlayerId = null) {
     for (const p of state.players) {
       if (p.bankrupt || p.pos !== t.id || p.id === hidePawnPlayerId) continue;
       const pawn = document.createElement('span');
-      pawn.className = 'pawn' + (cp && p.id === cp.id ? ' active-pawn' : '');
+      pawn.className = 'pawn-piece' + (cp && p.id === cp.id ? ' active-pawn' : '');
       pawn.style.background = p.color;
       layer.appendChild(pawn);
     }
@@ -470,21 +475,37 @@ function renderGame(hidePawnPlayerId = null) {
     $('mode-banner').classList.add('hidden');
   }
 
-  // Players grid (exact screenshot style: avatar + colored name pill + cash icon)
+  // Players row (exact user HTML: 2 players side-by-side with 📝 in center, or 2-col grid for 3-7)
   const pg = $('players-grid');
   pg.innerHTML = '';
-  for (const p of state.players) {
+  const isTwo = state.players.length === 2;
+  pg.classList.toggle('multi', !isTwo);
+  $('btn-open-log-multi')?.classList.toggle('hidden', isTwo);
+
+  state.players.forEach((p, idx) => {
     const card = document.createElement('div');
-    card.className = 'p-card' + (cp?.id === p.id ? ' active' : '') + (p.bankrupt ? ' bankrupt' : '');
+    card.className = 'player-card' + (cp?.id === p.id ? ' active' : '') + (p.bankrupt ? ' bankrupt' : '');
     card.innerHTML = `
-      <div class="p-av" style="border-color:${p.color}">${p.emoji}</div>
-      <div class="p-meta">
-        <div class="p-name" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
-        <div class="p-cash">💵 ₹ ${p.cash}</div>
+      <div class="avatar">${p.emoji}</div>
+      <div class="player-info">
+        <div class="player-top">
+          <span class="pawn-ico">♟️</span>
+          <div class="player-name" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
+        </div>
+        <div class="money">💵 ₹ ${p.cash}</div>
       </div>`;
     card.addEventListener('click', () => showPlayerInfo(p.id));
     pg.appendChild(card);
-  }
+
+    if (isTwo && idx === 0) {
+      const notes = document.createElement('button');
+      notes.className = 'notes-icon';
+      notes.title = 'Recent Events';
+      notes.textContent = '📝';
+      notes.addEventListener('click', showFairnessModal);
+      pg.appendChild(notes);
+    }
+  });
 
   // Dice
   if (state.lastDice && !isAnimating) {
@@ -492,7 +513,6 @@ function renderGame(hidePawnPlayerId = null) {
     renderDie($('die2'), state.lastDice.die2);
   }
 
-  $('turn-chip').textContent = `Turn ${state.turnNumber}`;
   renderControls();
 }
 
@@ -1161,7 +1181,7 @@ $('btn-start-online').onclick = () => {
 
 // In-game action bar
 $('btn-menu').onclick = showMenuModal;
-$('btn-open-log').onclick = showFairnessModal;
+$('btn-open-log-multi').onclick = showFairnessModal;
 $('dice-box').onclick = () => { if (canActNow() && state?.phase === 'roll') dispatch('ROLL'); };
 
 function toggleBoardMode(mode) {

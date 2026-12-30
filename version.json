@@ -1,6 +1,6 @@
 {
-  "version": "1.1.0",
-  "build": 2,
+  "version": "1.2.0",
+  "build": 3,
   "released": "2026-12-30",
-  "notes": "Exact original Business UI & colors, step-by-step pawn hop & dice tumble animations, simplified Recent Events log, no passing on unowned properties, deed on city tap, and expanded official Indian Chance & Community Chest cards."
+  "notes": "Redesigned board, center lawn, radial trees, vertical-text tiles, corner badges, action bar, player cards, and dice to match the exact requested HTML/CSS design."
 }

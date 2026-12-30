@@ -5,14 +5,14 @@ export const JAIL_FINE = 50;
 export const MAX_PLAYERS = 7;
 
 export const COLOR_GROUPS = {
-  brown:     { hex: '#8d3b14', light: '#d7b89c', label: 'Brown',     tiles: [1, 3],       houseCost: 50 },
-  lightblue: { hex: '#1589ff', light: '#b3d9ff', label: 'Light Blue',tiles: [6, 8, 9],    houseCost: 50 },
-  pink:      { hex: '#d81b9c', light: '#f4b6e0', label: 'Pink',      tiles: [11, 13, 14], houseCost: 100 },
-  orange:    { hex: '#ef6c00', light: '#ffd4a3', label: 'Orange',    tiles: [16, 18, 19], houseCost: 100 },
-  red:       { hex: '#c62828', light: '#f7baba', label: 'Red',       tiles: [21, 23, 24], houseCost: 150 },
-  yellow:    { hex: '#e5b800', light: '#fff2b2', label: 'Yellow',    tiles: [26, 27, 29], houseCost: 150 },
-  green:     { hex: '#2e8b22', light: '#b7e1b9', label: 'Green',     tiles: [31, 32, 34], houseCost: 200 },
-  purple:    { hex: '#7b1fa2', light: '#e1bee7', label: 'Purple',    tiles: [37, 39],     houseCost: 200 },
+  brown:     { hex: '#b24c38', light: '#d7b89c', label: 'Brown',     tiles: [1, 3],       houseCost: 50 },
+  lightblue: { hex: '#56b4e9', light: '#b3d9ff', label: 'Light Blue',tiles: [6, 8, 9],    houseCost: 50 },
+  pink:      { hex: '#d81b8e', light: '#f4b6e0', label: 'Pink',      tiles: [11, 13, 14], houseCost: 100 },
+  orange:    { hex: '#f57c00', light: '#ffd4a3', label: 'Orange',    tiles: [16, 18, 19], houseCost: 100 },
+  red:       { hex: '#d62828', light: '#f7baba', label: 'Red',       tiles: [21, 23, 24], houseCost: 150 },
+  yellow:    { hex: '#f4b400', light: '#fff2b2', label: 'Yellow',    tiles: [26, 27, 29], houseCost: 150 },
+  green:     { hex: '#0f9d58', light: '#b7e1b9', label: 'Green',     tiles: [31, 32, 34], houseCost: 200 },
+  purple:    { hex: '#1e56d9', light: '#c5d5ff', label: 'Blue',      tiles: [37, 39],     houseCost: 200 },
 };
 
 export const STATION_TILES = [5, 15, 25, 35];

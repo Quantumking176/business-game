@@ -134,32 +134,36 @@
   <section id="screen-game" class="screen">
     <div id="board-wrap">
       <div id="board" class="board">
-        <div class="board-center">
-          <div class="deck-card chest-deck" id="center-chest">
-            <span>COMMUNITY<br/>CHEST</span>
+        <div class="center-area">
+          <div class="deck deck-chest">
+            <div class="deck-icon">🧰</div>
+            COMMUNITY<br />CHEST
           </div>
-          <div class="center-watermark">BUSINESS</div>
-          <div class="center-trees" aria-hidden="true">
-            <span style="top:34%;left:34%">🌳</span>
-            <span style="top:24%;left:55%">🌳</span>
-            <span style="top:50%;left:45%">🌲</span>
-            <span style="top:64%;left:26%">🌳</span>
+          <div class="watermark">BUSINESS</div>
+          <div class="deck deck-chance">
+            <div class="deck-icon">📣</div>
+            CHANCE
           </div>
-          <div class="deck-card chance-deck" id="center-chance">
-            <span>CHANCE</span>
-          </div>
+          <div class="tree t1"></div>
+          <div class="tree t2"></div>
+          <div class="tree t3"></div>
+          <div class="tree t4"></div>
+          <div class="tree t5"></div>
+          <div class="tree t6"></div>
+          <div class="tree t7"></div>
+          <div class="tree t8"></div>
         </div>
         <!-- 40 tiles injected by JS -->
       </div>
     </div>
 
     <div class="action-bar">
-      <button class="ab-btn blue" id="btn-menu">MENU</button>
-      <button class="ab-btn green" id="btn-build">BUILD</button>
-      <button class="ab-btn green" id="btn-sell">SELL</button>
-      <button class="ab-btn green" id="btn-mortgage">MORTGAGE</button>
-      <button class="ab-btn green" id="btn-redeem">REDEEM</button>
-      <button class="ab-btn red" id="btn-trade">TRADE</button>
+      <button class="ab-btn btn-blue" id="btn-menu">Menu</button>
+      <button class="ab-btn btn-green" id="btn-build">Build</button>
+      <button class="ab-btn btn-green" id="btn-sell">Sell</button>
+      <button class="ab-btn btn-green" id="btn-mortgage">Mortgage</button>
+      <button class="ab-btn btn-green" id="btn-redeem">Redeem</button>
+      <button class="ab-btn btn-red" id="btn-trade">Trade</button>
     </div>
 
     <div id="mode-banner" class="mode-banner hidden">
@@ -168,16 +172,15 @@
     </div>
 
     <div class="game-bottom">
-      <div class="players-grid" id="players-grid"></div>
+      <div class="players-row" id="players-grid"></div>
 
       <div class="controls-area">
         <div class="controls-top">
-          <button class="log-btn" id="btn-open-log" title="Game Log & Fairness Proof">📋</button>
+          <button class="notes-icon hidden" id="btn-open-log-multi" title="Recent Events">📝</button>
           <div class="dice-box" id="dice-box" role="button" aria-label="Roll Dice">
             <div class="die" id="die1"></div>
             <div class="die" id="die2"></div>
           </div>
-          <div class="turn-chip" id="turn-chip">Turn 1</div>
         </div>
 
         <div class="turn-prompt" id="turn-prompt">Roll the dice</div>
