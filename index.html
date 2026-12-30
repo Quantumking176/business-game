@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#1565c0" />
+  <meta name="theme-color" content="#0b63a3" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -14,178 +14,195 @@
 <body>
   <!-- HOME SCREEN -->
   <section id="screen-home" class="screen active">
-    <div class="home-topbar">
-      <div class="profile-chip" id="home-profile-chip" title="Edit name">
-        <span class="avatar-circle" id="home-avatar">👩🏽</span>
-        <span id="home-player-name">Player 1</span>
-      </div>
-      <div class="home-icons">
-        <button class="icon-btn" id="btn-home-fair" title="Game Log">📋</button>
-        <button class="icon-btn" id="btn-home-update" title="Update App">
-          🔄
-          <span class="update-dot hidden" id="home-update-dot"></span>
-        </button>
-        <button class="icon-btn" id="btn-home-sound" title="Sound">🔊</button>
-      </div>
-    </div>
-
-    <div class="logo-wrap">
-      <div class="logo-title">BUSINESS</div>
-      <div class="logo-board" aria-hidden="true">
-        <div class="lb-plane">
-          <div class="lb-inner">
-            <span class="lb-die">🎲</span>
-            <span class="lb-house">🏠</span>
-            <span class="lb-card">?</span>
-          </div>
-          <div class="lb-go">GO</div>
+    <div class="phone home-phone">
+      <div class="home-topbar">
+        <div class="profile-chip" id="home-profile-chip" title="Edit name">
+          <span class="avatar-circle" id="home-avatar"></span>
+          <span id="home-player-name">Player 1</span>
+        </div>
+        <div class="home-icons">
+          <button class="icon-btn" id="btn-home-fair" title="Recent Events">📋</button>
+          <button class="icon-btn" id="btn-home-update" title="Update App">
+            🔄
+            <span class="update-dot hidden" id="home-update-dot"></span>
+          </button>
+          <button class="icon-btn" id="btn-home-sound" title="Sound">🔊</button>
         </div>
       </div>
-      <div class="logo-badge">100% FAIR CSPRNG DICE · UP TO 7 PLAYERS</div>
-    </div>
 
-    <div class="mode-grid">
-      <button class="mode-card purple" id="btn-mode-cpu">
-        <div class="mode-icon">🤖</div>
-        <div class="mode-sub">V/S</div>
-        <div class="mode-label">COMPUTER</div>
-      </button>
-      <button class="mode-card green" id="btn-mode-local">
-        <div class="mode-icon">📱</div>
-        <div class="mode-sub">PASS</div>
-        <div class="mode-label">DEVICE</div>
-      </button>
-      <button class="mode-card blue" id="btn-mode-online">
-        <div class="mode-icon">🌐</div>
-        <div class="mode-sub">ONLINE</div>
-        <div class="mode-label">MULTIPLAYER</div>
-      </button>
-      <button class="mode-card orange" id="btn-mode-friends">
-        <div class="mode-icon">👥</div>
-        <div class="mode-sub">PLAY WITH</div>
-        <div class="mode-label">FRIENDS</div>
-      </button>
-    </div>
+      <div class="logo-wrap">
+        <div class="logo-title">BUSINESS</div>
+        <div class="logo-board" aria-hidden="true">
+          <div class="lb-plane">
+            <div class="lb-inner">
+              <span class="lb-die-mini"></span>
+              <span class="lb-house-mini"></span>
+              <span class="lb-card-mini">?</span>
+            </div>
+            <div class="lb-go">GO</div>
+          </div>
+        </div>
+      </div>
 
-    <div class="home-footer">
-      <button class="version-pill" id="btn-version-pill">
-        <span id="version-label">v1.0.0</span> · Tap to Check Updates
-      </button>
+      <button class="resume-pill hidden" id="btn-resume-save">▶ RESUME SAVED GAME</button>
+
+      <div class="mode-grid">
+        <button class="mode-card purple" id="btn-mode-cpu">
+          <div class="mode-icon">🤖</div>
+          <div class="mode-sub">V/S</div>
+          <div class="mode-label">COMPUTER</div>
+        </button>
+        <button class="mode-card green" id="btn-mode-local">
+          <div class="mode-icon">📱</div>
+          <div class="mode-sub">PASS</div>
+          <div class="mode-label">DEVICE</div>
+        </button>
+        <button class="mode-card blue" id="btn-mode-online">
+          <div class="mode-icon">🌐</div>
+          <div class="mode-sub">ONLINE</div>
+          <div class="mode-label">MULTIPLAYER</div>
+        </button>
+        <button class="mode-card orange" id="btn-mode-friends">
+          <div class="mode-icon">👥</div>
+          <div class="mode-sub">PLAY WITH</div>
+          <div class="mode-label">FRIENDS</div>
+        </button>
+      </div>
+
+      <div class="home-footer">
+        <button class="version-pill" id="btn-version-pill">
+          <span id="version-label">v3.0.0</span> · Tap to Check Updates
+        </button>
+      </div>
     </div>
   </section>
 
   <!-- LOBBY SCREEN -->
   <section id="screen-lobby" class="screen">
-    <div class="lobby-header">
-      <button class="btn-back" id="btn-lobby-back">← Back</button>
-      <h2 id="lobby-title">Setup Game</h2>
-      <div style="width:64px"></div>
-    </div>
-
-    <div id="lobby-local-panel" class="lobby-panel hidden">
-      <div class="panel-row">
-        <label>Players (2–7)</label>
-        <div class="stepper">
-          <button id="btn-pc-minus">−</button>
-          <span id="pc-count">2</span>
-          <button id="btn-pc-plus">+</button>
-        </div>
-      </div>
-      <div id="lobby-player-inputs" class="player-input-list"></div>
-      <div class="lobby-note">💰 Starting Cash: ₹1000 · Pass GO: +₹200 · 100% Fair Dice</div>
-      <button class="big-btn green" id="btn-start-local">START GAME</button>
-    </div>
-
-    <div id="lobby-online-panel" class="lobby-panel hidden">
-      <div class="online-tabs">
-        <button class="tab-btn active" id="tab-host">Host Room</button>
-        <button class="tab-btn" id="tab-join">Join Room</button>
+    <div class="phone lobby-phone">
+      <div class="lobby-header">
+        <button class="btn-back" id="btn-lobby-back">← Back</button>
+        <h2 id="lobby-title">Setup Game</h2>
+        <div style="width:64px"></div>
       </div>
 
-      <div class="panel-row">
-        <label>Your Name</label>
-        <input type="text" id="online-name" maxlength="14" placeholder="Enter your name" />
-      </div>
-
-      <div id="online-host-box">
-        <button class="big-btn blue" id="btn-create-room">CREATE ROOM</button>
-        <div id="room-code-card" class="room-code-card hidden">
-          <div class="rc-label">Share this room code with friends (up to 7):</div>
-          <div class="rc-code" id="room-code-display">-----</div>
-          <button class="small-btn" id="btn-copy-code">📋 Copy Code</button>
-        </div>
-      </div>
-
-      <div id="online-join-box" class="hidden">
+      <div id="lobby-local-panel" class="lobby-panel hidden">
         <div class="panel-row">
-          <label>Room Code</label>
-          <input type="text" id="join-code-input" maxlength="6" placeholder="e.g. AB7K2" style="text-transform:uppercase;letter-spacing:3px;font-weight:800;text-align:center;" />
+          <label>Players (2–7)</label>
+          <div class="stepper">
+            <button id="btn-pc-minus">−</button>
+            <span id="pc-count">2</span>
+            <button id="btn-pc-plus">+</button>
+          </div>
         </div>
-        <button class="big-btn green" id="btn-join-room">JOIN ROOM</button>
+        <div id="lobby-player-inputs" class="player-input-list"></div>
+        <div class="lobby-note">💰 Starting Cash: ₹1000 · Pass GO: +₹200 · 100% Fair Dice</div>
+        <button class="big-btn green" id="btn-start-local">START GAME</button>
       </div>
 
-      <div id="online-status" class="online-status"></div>
-      <div id="online-player-list" class="online-player-list"></div>
-      <button class="big-btn orange hidden" id="btn-start-online">START ONLINE GAME</button>
+      <div id="lobby-online-panel" class="lobby-panel hidden">
+        <div class="online-tabs">
+          <button class="tab-btn active" id="tab-host">Host Room</button>
+          <button class="tab-btn" id="tab-join">Join Room</button>
+        </div>
+
+        <div class="panel-row">
+          <label>Your Name</label>
+          <input type="text" id="online-name" maxlength="14" placeholder="Enter your name" />
+        </div>
+
+        <div id="online-host-box">
+          <button class="big-btn blue" id="btn-create-room">CREATE ROOM</button>
+          <div id="room-code-card" class="room-code-card hidden">
+            <div class="rc-label">Share this room code with friends (up to 7):</div>
+            <div class="rc-code" id="room-code-display">-----</div>
+            <button class="small-btn" id="btn-copy-code">📋 Copy Code</button>
+          </div>
+        </div>
+
+        <div id="online-join-box" class="hidden">
+          <div class="panel-row">
+            <label>Room Code</label>
+            <input type="text" id="join-code-input" maxlength="6" placeholder="e.g. AB7K2" style="text-transform:uppercase;letter-spacing:3px;font-weight:800;text-align:center;" />
+          </div>
+          <button class="big-btn green" id="btn-join-room">JOIN ROOM</button>
+        </div>
+
+        <div id="online-status" class="online-status"></div>
+        <div id="online-player-list" class="online-player-list"></div>
+        <button class="big-btn orange hidden" id="btn-start-online">START ONLINE GAME</button>
+      </div>
     </div>
   </section>
 
-  <!-- GAME SCREEN -->
+  <!-- GAME SCREEN (Exact cqw phone frame) -->
   <section id="screen-game" class="screen">
-    <div id="board-wrap">
+    <div class="phone game-phone" id="game-phone">
       <div id="board" class="board">
-        <div class="center-area">
-          <div class="deck deck-chest">
-            <div class="deck-icon">🧰</div>
-            COMMUNITY<br />CHEST
-          </div>
+        <div class="center">
+          <div class="center-frame"></div>
           <div class="watermark">BUSINESS</div>
-          <div class="deck deck-chance">
-            <div class="deck-icon">📣</div>
-            CHANCE
+
+          <div class="deck-slot slot-chest">
+            <div class="deck deck-chest">
+              <div class="deck-inner" id="deck-chest-inner">
+                <span>COMMUNITY<br />CHEST</span>
+              </div>
+            </div>
           </div>
-          <div class="tree t1"></div>
-          <div class="tree t2"></div>
-          <div class="tree t3"></div>
-          <div class="tree t4"></div>
-          <div class="tree t5"></div>
-          <div class="tree t6"></div>
-          <div class="tree t7"></div>
-          <div class="tree t8"></div>
+
+          <div class="deck-slot slot-chance">
+            <div class="deck deck-chance">
+              <div class="deck-inner" id="deck-chance-inner">
+                <span>CHANCE</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5 exact tree clusters (SVGs injected by js/app.js) -->
+          <div class="tree t1" id="tree-1"></div>
+          <div class="tree t2" id="tree-2"></div>
+          <div class="tree t3" id="tree-3"></div>
+          <div class="tree t4" id="tree-4"></div>
+          <div class="tree t5" id="tree-5"></div>
         </div>
-        <!-- 40 tiles injected by JS -->
+
+        <!-- 40 tiles injected by js/app.js -->
+        <!-- Floating 60fps 3D SVG pawn overlay -->
+        <div id="pawn-overlay" class="pawn-overlay"></div>
       </div>
-    </div>
 
-    <div class="action-bar">
-      <button class="ab-btn btn-blue" id="btn-menu">Menu</button>
-      <button class="ab-btn btn-green" id="btn-build">Build</button>
-      <button class="ab-btn btn-green" id="btn-sell">Sell</button>
-      <button class="ab-btn btn-green" id="btn-mortgage">Mortgage</button>
-      <button class="ab-btn btn-green" id="btn-redeem">Redeem</button>
-      <button class="ab-btn btn-red" id="btn-trade">Trade</button>
-    </div>
+      <div class="action-bar">
+        <div class="actions">
+          <button class="btn btn-blue" id="btn-menu">MENU</button>
+          <button class="btn btn-green" id="btn-build">BUILD</button>
+          <button class="btn btn-green" id="btn-sell">SELL</button>
+          <button class="btn btn-green" id="btn-mortgage">MORTGAGE</button>
+          <button class="btn btn-green" id="btn-redeem">REDEEM</button>
+          <button class="btn btn-orange" id="btn-trade">TRADE</button>
+        </div>
+      </div>
 
-    <div id="mode-banner" class="mode-banner hidden">
-      <span id="mode-banner-text">Tap a highlighted property</span>
-      <button id="btn-mode-cancel">DONE</button>
-    </div>
+      <div id="mode-banner" class="mode-banner hidden">
+        <span id="mode-banner-text">Tap a highlighted property</span>
+        <button id="btn-mode-cancel">DONE</button>
+      </div>
 
-    <div class="game-bottom">
       <div class="players-row" id="players-grid"></div>
 
       <div class="controls-area">
         <div class="controls-top">
-          <button class="notes-icon hidden" id="btn-open-log-multi" title="Recent Events">📝</button>
+          <button class="notepad-box hidden" id="btn-open-log-multi" title="Recent Events"></button>
           <div class="dice-box" id="dice-box" role="button" aria-label="Roll Dice">
-            <div class="die" id="die1"></div>
-            <div class="die" id="die2"></div>
+            <span class="dice-arrow left-arr">▶</span>
+            <div class="dice-pair" id="dice-pair"></div>
+            <span class="dice-arrow right-arr">◀</span>
           </div>
         </div>
 
         <div class="turn-prompt" id="turn-prompt">Roll the dice</div>
-
         <div class="turn-buttons" id="turn-buttons"></div>
+        <div class="saved-badge" id="saved-badge"></div>
       </div>
     </div>
   </section>

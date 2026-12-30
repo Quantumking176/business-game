@@ -25,8 +25,24 @@ import {
   getMortgageableTiles,
   getRedeemableTiles,
   getOwnedTiles,
-  getPlayerNetWorth,
 } from './engine.js';
+import {
+  SVG_ICONS,
+  makePawnSVG,
+  makeCashSVG,
+  makeTreeSVG,
+  makeAvatarSVG,
+  buildDiceCubeHTML,
+  setDieFace,
+  animateDice3D,
+  PawnLayer,
+  animateCardDraw,
+  animateCashBills,
+  showFloatingBanner,
+  animateCashCounter,
+  burstParticles,
+  launchVictoryConfetti,
+} from './fx.js';
 import { NetManager } from './net.js';
 import { sfx } from './sound.js';
 import { checkForUpdate, applyUpdate, fetchLocalManifest, isAndroidApp } from './updater.js';
@@ -34,9 +50,11 @@ import { checkForUpdate, applyUpdate, fetchLocalManifest, isAndroidApp } from '.
 const $ = (id) => document.getElementById(id);
 
 let state = null;
+let lastCashById = new Map();
 let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
 let botTimer = null;
+let savedBadgeTimer = null;
 let localProfileName = 'Shubh';
 let localSetup = { mode: 'local', count: 2, players: [] };
 let availableUpdate = null;
@@ -46,18 +64,34 @@ try {
   if (savedName) localProfileName = savedName;
 } catch {}
 
+// Initialize persistent 3D Pawn overlay + 3D dice cubes + vector lawn art
+const pawnLayer = new PawnLayer($('board'), $('pawn-overlay'));
+$('dice-pair').innerHTML = buildDiceCubeHTML('die1') + buildDiceCubeHTML('die2');
+setDieFace($('die1'), 1);
+setDieFace($('die2'), 6);
+$('deck-chest-inner').insertAdjacentHTML('afterbegin', SVG_ICONS.chestWhite);
+$('deck-chance-inner').insertAdjacentHTML('afterbegin', SVG_ICONS.chanceWhite);
+$('btn-open-log-multi').innerHTML = SVG_ICONS.notepad;
+for (let i = 1; i <= 5; i++) {
+  $(`tree-${i}`).innerHTML = makeTreeSVG(i - 1);
+}
+$('home-avatar').innerHTML = makeAvatarSVG(0);
+
 // ===== NETWORK (PeerJS up to 7 players) =====
 const net = new NetManager({
   onLobbyUpdate: (players, roomCode, isHost) => {
     renderOnlineLobby(players, roomCode, isHost);
   },
-  onStateUpdate: (newState, events) => {
-    const prev = state;
+  onStateUpdate: async (newState, events) => {
+    const prevCash = captureCashMap(state);
     state = newState;
     showScreen('game');
-    if (events?.length) handleEvents(events, prev);
-    renderGame();
-    checkPendingPopups();
+    if (events?.length) {
+      await handleEvents(events, prevCash);
+    } else {
+      renderGame();
+      checkPendingPopups();
+    }
   },
   onAction: (actorId, action, payload) => {
     if (!state || !net.isHost) return;
@@ -72,10 +106,35 @@ const net = new NetManager({
   },
 });
 
+function captureCashMap(s) {
+  const m = new Map();
+  if (s?.players) s.players.forEach((p) => m.set(p.id, p.cash));
+  return m;
+}
+
+function getPlayerCardEl(pid) {
+  return document.querySelector(`.player-card[data-pid="${pid}"]`);
+}
+
 // ===== HELPERS =====
 function showScreen(name) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
   $('screen-' + name).classList.add('active');
+  if (name === 'home') refreshResumeButton();
+  if (name === 'game' && state) {
+    requestAnimationFrame(() => pawnLayer.syncInstant(state, currentPlayer(state)?.id));
+  }
+}
+
+function refreshResumeButton() {
+  try {
+    const raw = localStorage.getItem('biz_autosave');
+    const saved = raw ? JSON.parse(raw) : null;
+    const valid = saved && saved.players?.length >= 2 && saved.phase !== 'gameover';
+    $('btn-resume-save').classList.toggle('hidden', !valid);
+  } catch {
+    $('btn-resume-save').classList.add('hidden');
+  }
 }
 
 let toastTimer = null;
@@ -85,6 +144,14 @@ function toast(msg) {
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function flashSavedBadge() {
+  const el = $('saved-badge');
+  if (!el) return;
+  el.textContent = 'Game Saved!';
+  clearTimeout(savedBadgeTimer);
+  savedBadgeTimer = setTimeout(() => { el.textContent = ''; }, 1800);
 }
 
 function openModal(html, borderColor = '#ef6c00', extraClass = '') {
@@ -131,6 +198,7 @@ function dispatch(action, payload = {}) {
 // Authoritative action processor (runs locally OR on online host)
 function handleIntent(actorId, action, payload = {}) {
   if (!state) return;
+  const prevCash = captureCashMap(state);
   const cp = currentPlayer(state);
   const events = [];
 
@@ -139,7 +207,8 @@ function handleIntent(actorId, action, payload = {}) {
     events.push(...performRoll(state));
   } else if (action === 'BUY') {
     if (cp.id !== actorId) return;
-    if (performBuy(state)) events.push({ type: 'buy' });
+    const tid = state.pendingBuy;
+    if (performBuy(state)) events.push({ type: 'buy', tileId: tid, playerId: actorId });
   } else if (action === 'PASS') {
     if (cp.id !== actorId) return;
     performPassBuy(state);
@@ -147,25 +216,31 @@ function handleIntent(actorId, action, payload = {}) {
     if (cp.id !== actorId) return;
     startAuction(state);
   } else if (action === 'AUCTION_BID') {
-    placeAuctionBid(state, actorId, payload.amount);
+    if (placeAuctionBid(state, actorId, payload.amount)) sfx.bid();
   } else if (action === 'AUCTION_FOLD') {
+    const hadAuc = state.auction;
     foldAuction(state, actorId);
+    if (hadAuc && !state.auction && state.lastBought) {
+      events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
+    }
   } else if (action === 'DISMISS_BOUGHT') {
     state.lastBought = null;
   } else if (action === 'PAY_JAIL') {
     if (cp.id !== actorId) return;
-    if (performPayJail(state)) events.push({ type: 'pay' });
+    if (performPayJail(state)) events.push({ type: 'pay', playerId: actorId, amount: JAIL_FINE });
   } else if (action === 'USE_JAIL_CARD') {
     if (cp.id !== actorId) return;
     performUseJailCard(state);
   } else if (action === 'BUILD') {
-    if (performBuild(state, payload.tileId, actorId)) events.push({ type: 'buy' });
+    if (performBuild(state, payload.tileId, actorId)) {
+      events.push({ type: 'build', tileId: payload.tileId, playerId: actorId });
+    }
   } else if (action === 'SELL') {
-    if (performSellHouse(state, payload.tileId, actorId)) events.push({ type: 'cash' });
+    if (performSellHouse(state, payload.tileId, actorId)) events.push({ type: 'cash', playerId: actorId });
   } else if (action === 'MORTGAGE') {
-    if (performMortgage(state, payload.tileId, actorId)) events.push({ type: 'cash' });
+    if (performMortgage(state, payload.tileId, actorId)) events.push({ type: 'cash', playerId: actorId });
   } else if (action === 'REDEEM') {
-    if (performRedeem(state, payload.tileId, actorId)) events.push({ type: 'pay' });
+    if (performRedeem(state, payload.tileId, actorId)) events.push({ type: 'pay', playerId: actorId });
   } else if (action === 'TRADE_OFFER') {
     performTradeOffer(state, { ...payload, fromId: actorId });
   } else if (action === 'TRADE_RESPOND') {
@@ -187,141 +262,67 @@ function handleIntent(actorId, action, payload = {}) {
     net.broadcastState(state, events);
   }
 
-  const hasAnim = events.some((e) => e.type === 'dice' || e.type === 'move');
-  if (hasAnim) {
-    handleEvents(events);
+  const hasSeqAnim = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card');
+  if (hasSeqAnim) {
+    handleEvents(events, prevCash);
   } else {
-    handleEvents(events);
-    renderGame();
-    checkPendingPopups();
-    scheduleBotIfNeeded();
+    handleEvents(events, prevCash);
   }
 }
 
-async function handleEvents(events) {
-  let diceEvent = null;
-  let moveEvent = null;
-  for (const ev of events) {
-    if (ev.type === 'dice') diceEvent = ev;
-    else if (ev.type === 'move') moveEvent = ev;
-  }
-
-  if (diceEvent) {
-    await animateDiceAsync(diceEvent.roll.die1, diceEvent.roll.die2);
-  }
-  if (moveEvent) {
-    await animatePawnMove(moveEvent.playerId, moveEvent.from, moveEvent.to);
-  }
+// ===== SEQUENTIAL 60FPS ANIMATION PIPELINE =====
+async function handleEvents(events = [], prevCash = null) {
+  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card');
 
   for (const ev of events) {
-    if (ev.type === 'buy') sfx.buy();
-    else if (ev.type === 'cash') sfx.cash();
-    else if (ev.type === 'pay') sfx.pay();
-    else if (ev.type === 'card') sfx.card();
-    else if (ev.type === 'jail') sfx.jail();
+    if (ev.type === 'dice') {
+      await animateDice3D(ev.roll.die1, ev.roll.die2, ev.roll.isDouble);
+    } else if (ev.type === 'move') {
+      await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to);
+    } else if (ev.type === 'jailMove') {
+      await pawnLayer.hopPath(state, ev.playerId, ev.from, 10, { directJail: true });
+    } else if (ev.type === 'card') {
+      await animateCardDraw(ev.deck, ev.text);
+    } else if (ev.type === 'buy') {
+      sfx.buy();
+      const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
+      const owner = getPlayer(state, ev.playerId);
+      if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 16);
+    } else if (ev.type === 'build') {
+      sfx.build();
+      const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
+      if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 10);
+    } else if (ev.type === 'passGo') {
+      sfx.cash();
+      const goEl = $('board').querySelector('[data-tid="0"]');
+      const cardEl = getPlayerCardEl(ev.playerId);
+      if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
+    } else if (ev.type === 'pay') {
+      sfx.pay();
+      const fromEl = getPlayerCardEl(ev.playerId);
+      const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
+      if (fromEl && toEl) animateCashBills(fromEl, toEl, 5);
+    } else if (ev.type === 'cash') {
+      sfx.cash();
+      const toEl = getPlayerCardEl(ev.playerId);
+      const center = document.querySelector('.center');
+      if (center && toEl) animateCashBills(center, toEl, 4);
+    }
   }
-  if (state?.phase === 'gameover') sfx.win();
-  renderGame();
+
+  isAnimating = false;
+  if (state?.phase === 'gameover') {
+    sfx.win();
+    launchVictoryConfetti();
+  }
+
+  renderGame(prevCash);
   checkPendingPopups();
   scheduleBotIfNeeded();
 }
 
-function animateDiceAsync(d1, d2) {
-  return new Promise((resolve) => {
-    const box = $('dice-box');
-    box.classList.add('rolling');
-    sfx.dice();
-    isAnimating = true;
-    let ticks = 0;
-    const iv = setInterval(() => {
-      renderDie($('die1'), 1 + Math.floor(Math.random() * 6));
-      renderDie($('die2'), 1 + Math.floor(Math.random() * 6));
-      ticks++;
-      if (ticks >= 8) {
-        clearInterval(iv);
-        box.classList.remove('rolling');
-        renderDie($('die1'), d1);
-        renderDie($('die2'), d2);
-        isAnimating = false;
-        resolve();
-      }
-    }, 65);
-  });
-}
-
-function animatePawnMove(playerId, from, to) {
-  return new Promise((resolve) => {
-    if (!state || from === to) return resolve();
-    const player = getPlayer(state, playerId);
-    if (!player) return resolve();
-    const forwardDist = (to - from + 40) % 40;
-    const backwardDist = (from - to + 40) % 40;
-    const stepDir = backwardDist < forwardDist && backwardDist <= 5 ? -1 : 1;
-    const steps = stepDir === 1 ? forwardDist : backwardDist;
-    if (steps <= 0 || steps > 40) return resolve();
-
-    isAnimating = true;
-    let curr = from;
-    let count = 0;
-    const board = $('board');
-
-    const stepTick = () => {
-      // Remove temporary ghost pawn from previous tile
-      board.querySelectorAll('.pawn-anim').forEach((n) => n.remove());
-      curr = (curr + stepDir + 40) % 40;
-      count++;
-      const tileEl = board.querySelector(`[data-tid="${curr}"] .pawns-layer`);
-      if (tileEl) {
-        const ghost = document.createElement('span');
-        ghost.className = 'pawn-piece active-pawn hopping pawn-anim';
-        ghost.style.background = player.color;
-        tileEl.appendChild(ghost);
-      }
-      sfx.step();
-
-      if (count >= steps) {
-        setTimeout(() => {
-          board.querySelectorAll('.pawn-anim').forEach((n) => n.remove());
-          isAnimating = false;
-          resolve();
-        }, 140);
-      } else {
-        setTimeout(stepTick, 130);
-      }
-    };
-
-    // Hide the player's static pawn during hopping
-    renderGame(playerId);
-    stepTick();
-  });
-}
-
-// ===== DICE RENDERING =====
-const PIP_MAP = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8],
-};
-
-function renderDie(el, value) {
-  const active = PIP_MAP[value] || [4];
-  let html = '';
-  for (let i = 0; i < 9; i++) {
-    if (active.includes(i)) {
-      html += `<span class="pip ${value === 6 || value === 1 ? 'red' : ''}"></span>`;
-    } else {
-      html += '<span></span>';
-    }
-  }
-  el.innerHTML = html;
-}
-
-// ===== BOARD BUILDING (Exact 40 tiles) =====
+// ===== BOARD BUILDING (Exact 40 tiles with crisp SVG icons) =====
 function tileGridPos(id) {
-  // Returns { col, row, side } in 1..11 CSS grid
   if (id === 0)  return { col: 11, row: 11, side: 'corner' };
   if (id < 10)   return { col: 11 - id, row: 11, side: 'bottom' };
   if (id === 10) return { col: 1,  row: 11, side: 'corner' };
@@ -343,57 +344,58 @@ function buildBoardDOM() {
     el.style.gridColumn = pos.col;
     el.style.gridRow = pos.row;
 
+    const isVert = pos.side === 'top' || pos.side === 'bottom';
+
     if (t.type === 'go') {
       el.className = 'corner corner-go';
-      el.innerHTML = `<div class="corner-badge">GO</div>`;
+      el.innerHTML = `<span class="go-label">GO</span><div class="go-diamond">${SVG_ICONS.goArrow}</div>`;
     } else if (t.type === 'jail') {
       el.className = 'corner corner-jail';
-      el.innerHTML = `<span class="visit-label">JUST VISITING</span><div class="jail-box">⛓</div>`;
+      el.innerHTML = `<span class="jv-text">JUST VISITING</span><div class="jail-box"><div class="jail-inner"><span>IN</span>${SVG_ICONS.jailBars}<span>JAIL</span></div></div>`;
     } else if (t.type === 'parking') {
       el.className = 'corner corner-fp';
-      el.innerHTML = `<div class="corner-badge">🚗</div>`;
+      el.innerHTML = `<div class="fp-inner"><span>FREE</span>${SVG_ICONS.parkingCar}<span>PARKING</span></div>`;
     } else if (t.type === 'gotojail') {
       el.className = 'corner corner-gtj';
-      el.innerHTML = `<div class="corner-badge">🔒</div>`;
+      el.innerHTML = `<div class="gtj-inner"><span>GO TO</span>${SVG_ICONS.handcuffs}<span>JAIL</span></div>`;
     } else if (t.type === 'property') {
+      const grp = COLOR_GROUPS[t.group];
       el.className = `tile ${pos.side}`;
-      const hex = COLOR_GROUPS[t.group].hex;
+      const isBhu = t.id === 3;
+      const textCls = isVert ? 'v-text' : 'h-text';
       el.innerHTML = `
-        <div class="bar" style="background:${hex}" data-band="${t.id}"></div>
-        <div class="tile-text">
-          <span class="price">₹${t.price}</span>
-          <span class="name">${t.shortName.replace(/\n/g, '')}</span>
+        <div class="color-bar ${grp.css}" data-band="${t.id}"></div>
+        <div class="${textCls}">
+          <span class="price">₹ ${t.price}</span>
+          <span class="name${isBhu ? ' bhu' : ''}">${t.shortName.replace(/\n/g, '')}</span>
         </div>`;
     } else if (t.type === 'station') {
-      el.className = `tile ${pos.side}`;
-      el.innerHTML = `
-        <div class="tile-text">
-          <span class="icon-sm">🚆</span>
-          <span class="price">₹${t.price}</span>
-          <span class="name">Station</span>
-        </div>`;
+      el.className = `tile ${pos.side} no-bar`;
+      const iconHTML = `<div class="${isVert ? 'v-icon' : 'h-icon'}">${SVG_ICONS.train}</div>`;
+      const textHTML = `<div class="${isVert ? 'v-text' : 'h-text'}"><span class="price">₹ ${t.price}</span><span class="name">STATION</span></div>`;
+      el.innerHTML = (pos.side === 'top' || pos.side === 'left') ? textHTML + iconHTML : iconHTML + textHTML;
     } else if (t.type === 'utility') {
-      el.className = `tile ${pos.side}`;
-      el.innerHTML = `
-        <div class="tile-text">
-          <span class="icon-sm">${t.icon === 'bulb' ? '💡' : '🚰'}</span>
-          <span class="price">₹${t.price}</span>
-          <span class="name">${t.shortName}</span>
-        </div>`;
+      el.className = `tile ${pos.side} no-bar`;
+      const ico = t.icon === 'bulb' ? SVG_ICONS.bulb : SVG_ICONS.water;
+      const iconHTML = `<div class="${isVert ? 'v-icon' : 'h-icon'}">${ico}</div>`;
+      const textHTML = `<div class="${isVert ? 'v-text' : 'h-text'}"><span class="price">₹ ${t.price}</span><span class="name">${t.shortName}</span></div>`;
+      el.innerHTML = (pos.side === 'top' || pos.side === 'left') ? textHTML + iconHTML : iconHTML + textHTML;
     } else if (t.type === 'chance') {
-      el.className = `tile ${pos.side}`;
-      el.innerHTML = `<div class="tile-text"><span class="icon-sm">📣</span><span class="name">Chance</span></div>`;
+      el.className = `tile ${pos.side} no-bar`;
+      const iconHTML = `<div class="${isVert ? 'v-icon' : 'h-icon'}">${SVG_ICONS.chance}</div>`;
+      const textHTML = `<div class="${isVert ? 'v-text' : 'h-text'}"><span class="special${isVert ? '' : ' sm'}">CHANCE</span></div>`;
+      el.innerHTML = (pos.side === 'top' || pos.side === 'left') ? textHTML + iconHTML : iconHTML + textHTML;
     } else if (t.type === 'chest') {
-      el.className = `tile ${pos.side}`;
-      el.innerHTML = `<div class="tile-text"><span class="icon-sm">🧰</span><span class="name">Chest</span></div>`;
+      el.className = `tile ${pos.side} no-bar`;
+      const iconHTML = `<div class="${isVert ? 'v-icon' : 'h-icon'}">${SVG_ICONS.chest}</div>`;
+      const textHTML = `<div class="${isVert ? 'v-text' : 'h-text'}"><span class="special${isVert ? '' : ' sm'}">CHEST</span></div>`;
+      el.innerHTML = (pos.side === 'top' || pos.side === 'left') ? textHTML + iconHTML : iconHTML + textHTML;
     } else if (t.type === 'tax') {
-      el.className = `tile ${pos.side}`;
-      el.innerHTML = `<div class="tile-text"><span class="icon-sm">💸</span><span class="price">PAY ₹${t.amount}</span><span class="name">${t.shortName}</span></div>`;
+      el.className = `tile ${pos.side} no-bar`;
+      const iconHTML = `<div class="${isVert ? 'v-icon' : 'h-icon'}">${SVG_ICONS.taxBag}</div>`;
+      const textHTML = `<div class="${isVert ? 'v-text' : 'h-text'}"><span class="price tax">PAY ₹ ${t.amount}</span><span class="name">${t.shortName}</span></div>`;
+      el.innerHTML = (pos.side === 'top' || pos.side === 'left') ? textHTML + iconHTML : iconHTML + textHTML;
     }
-
-    const pawnsLayer = document.createElement('div');
-    pawnsLayer.className = 'pawns-layer';
-    el.appendChild(pawnsLayer);
 
     el.addEventListener('click', () => onTileClick(t.id));
     board.appendChild(el);
@@ -428,14 +430,19 @@ function onTileClick(tileId) {
   showTileDeed(tileId);
 }
 
-// ===== GAME RENDERING =====
-function renderGame(hidePawnPlayerId = null) {
+// ===== GAME RENDERING (preserves smooth counter roll-ups & persistent pawns) =====
+function renderGame(prevCashMap = null) {
   if (!state) return;
   const highlights = getHighlightedTiles();
   const cp = currentPlayer(state);
-
-  // Tiles: owner flag, houses/hotel, mortgaged, highlights, pawns
   const board = $('board');
+
+  // Highlight active action button when in a board mode
+  ['build', 'sell', 'mortgage', 'redeem'].forEach((m) => {
+    $(`btn-${m}`)?.classList.toggle('mode-on', boardMode === m);
+  });
+
+  // Update tiles: owner flag + bar, houses/hotel, mortgaged stamp, highlight
   for (const t of TILES) {
     const el = board.querySelector(`[data-tid="${t.id}"]`);
     if (!el) continue;
@@ -444,7 +451,6 @@ function renderGame(hidePawnPlayerId = null) {
     const prop = state.properties[t.id];
     el.classList.toggle('mortgaged', !!prop?.mortgaged);
 
-    // Owner colored bar & lawn flag tab
     let bar = el.querySelector('.owner-bar');
     let flag = el.querySelector('.owner-flag');
     if (prop?.owner) {
@@ -455,35 +461,42 @@ function renderGame(hidePawnPlayerId = null) {
         el.appendChild(bar);
       }
       bar.style.background = owner?.color || '#000';
-      if (!flag) {
-        flag = document.createElement('div');
-        flag.className = 'owner-flag';
-        el.appendChild(flag);
+      if (!prop.houses) {
+        if (!flag) {
+          flag = document.createElement('div');
+          flag.className = 'owner-flag';
+          el.appendChild(flag);
+        }
+        flag.style.background = owner?.color || '#000';
+      } else {
+        flag?.remove();
       }
-      flag.style.background = owner?.color || '#000';
     } else {
-      if (bar) bar.remove();
-      if (flag) flag.remove();
+      bar?.remove();
+      flag?.remove();
     }
 
-    // Houses / Hotel pips on color band
+    // Mortgage red circular stamp
+    let mBadge = el.querySelector('.mortgage-badge');
+    if (prop?.mortgaged && !mBadge) {
+      mBadge = document.createElement('div');
+      mBadge.className = 'mortgage-badge';
+      mBadge.innerHTML = SVG_ICONS.mortgageStamp;
+      el.appendChild(mBadge);
+    } else if (!prop?.mortgaged && mBadge) {
+      mBadge.remove();
+    }
+
+    // Houses / Hotel pips
     const band = el.querySelector(`[data-band="${t.id}"]`);
     if (band) {
-      let pips = '';
-      if (prop?.houses === 5) pips = '<span class="hotel-pip"></span>';
-      else if (prop?.houses > 0) pips = '<span class="house-pip"></span>'.repeat(prop.houses);
-      band.innerHTML = pips;
-    }
-
-    // Pawns
-    const layer = el.querySelector('.pawns-layer');
-    layer.innerHTML = '';
-    for (const p of state.players) {
-      if (p.bankrupt || p.pos !== t.id || p.id === hidePawnPlayerId) continue;
-      const pawn = document.createElement('span');
-      pawn.className = 'pawn-piece' + (cp && p.id === cp.id ? ' active-pawn' : '');
-      pawn.style.background = p.color;
-      layer.appendChild(pawn);
+      const desired = prop?.houses === 5 ? 5 : (prop?.houses || 0);
+      if (Number(band.dataset.houses || 0) !== desired) {
+        band.dataset.houses = String(desired);
+        band.innerHTML = desired === 5
+          ? '<span class="hotel-pip"></span>'
+          : '<span class="house-pip"></span>'.repeat(desired);
+      }
     }
   }
 
@@ -495,7 +508,7 @@ function renderGame(hidePawnPlayerId = null) {
     $('mode-banner').classList.add('hidden');
   }
 
-  // Players row (exact user HTML: 2 players side-by-side with 📝 in center, or 2-col grid for 3-7)
+  // Players row (exact 2-player cqw layout with centered dark navy notepad box)
   const pg = $('players-grid');
   pg.innerHTML = '';
   const isTwo = state.players.length === 2;
@@ -503,34 +516,52 @@ function renderGame(hidePawnPlayerId = null) {
   $('btn-open-log-multi')?.classList.toggle('hidden', isTwo);
 
   state.players.forEach((p, idx) => {
+    const isAct = cp?.id === p.id;
     const card = document.createElement('div');
-    card.className = 'player-card' + (cp?.id === p.id ? ' active' : '') + (p.bankrupt ? ' bankrupt' : '');
+    card.className = 'player-card ' + (isAct ? 'active' : 'inactive') + (p.bankrupt ? ' bankrupt' : '');
+    card.dataset.pid = p.id;
+    const oldVal = prevCashMap?.has(p.id) ? prevCashMap.get(p.id) : (lastCashById.get(p.id) ?? p.cash);
     card.innerHTML = `
-      <div class="avatar">${p.emoji}</div>
-      <div class="player-info">
-        <div class="player-top">
-          <span class="pawn-ico">♟️</span>
-          <div class="player-name" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
+      <div class="avatar">${makeAvatarSVG(idx)}</div>
+      <div class="p-info">
+        <div class="p-top">
+          ${makePawnSVG(p.color)}
+          <div class="name-badge" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
         </div>
-        <div class="money">💵 ₹ ${p.cash}</div>
+        <div class="p-money">
+          ${makeCashSVG()}
+          <span class="amount" data-amt="${p.id}">₹ ${oldVal}</span>
+        </div>
       </div>`;
-    card.addEventListener('click', () => showPlayerInfo(p.id));
+    card.addEventListener('click', () => showPlayerInfo(p.id, idx));
     pg.appendChild(card);
+
+    if (oldVal !== p.cash) {
+      const amtEl = card.querySelector(`[data-amt="${p.id}"]`);
+      animateCashCounter(amtEl, oldVal, p.cash, 480);
+      const diff = p.cash - oldVal;
+      showFloatingBanner(card, (diff > 0 ? '+₹' : '-₹') + Math.abs(diff), diff > 0 ? '#69f0ae' : '#ff5252');
+    }
 
     if (isTwo && idx === 0) {
       const notes = document.createElement('button');
-      notes.className = 'notes-icon';
+      notes.className = 'notepad-box';
       notes.title = 'Recent Events';
-      notes.textContent = '📝';
+      notes.innerHTML = SVG_ICONS.notepad;
       notes.addEventListener('click', showFairnessModal);
       pg.appendChild(notes);
     }
   });
 
-  // Dice
-  if (state.lastDice && !isAnimating) {
-    renderDie($('die1'), state.lastDice.die1);
-    renderDie($('die2'), state.lastDice.die2);
+  lastCashById = captureCashMap(state);
+
+  // Sync floating 3D SVG pawns smoothly
+  if (!isAnimating) {
+    pawnLayer.syncInstant(state, cp?.id);
+    if (state.lastDice) {
+      setDieFace($('die1'), state.lastDice.die1);
+      setDieFace($('die2'), state.lastDice.die2);
+    }
   }
 
   renderControls();
@@ -550,7 +581,13 @@ function renderControls() {
     const w = getPlayer(state, state.winnerId);
     prompt.textContent = `🏆 ${w?.name || 'Winner'} won the game!`;
     btns.innerHTML = `<button class="act-btn roll" id="btn-go-home">BACK TO MENU</button>`;
-    $('btn-go-home').onclick = () => { net.destroy(); state = null; showScreen('home'); };
+    $('btn-go-home').onclick = () => {
+      try { localStorage.removeItem('biz_autosave'); } catch {}
+      net.destroy();
+      state = null;
+      pawnLayer.syncInstant(null);
+      showScreen('home');
+    };
     return;
   }
 
@@ -572,13 +609,7 @@ function renderControls() {
 
   if (state.phase === 'roll') {
     diceBox.classList.add('ready');
-    prompt.textContent = cp.inJail ? `${cp.name} is in Jail! Roll doubles or pay ₹${JAIL_FINE}` : `${cp.name}: Roll the dice!`;
-    const rBtn = document.createElement('button');
-    rBtn.className = 'act-btn roll';
-    rBtn.textContent = '🎲 ROLL DICE';
-    rBtn.onclick = () => dispatch('ROLL');
-    btns.appendChild(rBtn);
-
+    prompt.textContent = cp.inJail ? `${cp.name} is in Jail! Roll doubles or pay ₹${JAIL_FINE}` : 'Roll the dice';
     if (cp.inJail) {
       if (cp.cash >= JAIL_FINE) {
         const jBtn = document.createElement('button');
@@ -599,7 +630,7 @@ function renderControls() {
     prompt.textContent = 'Make a decision';
     const vBtn = document.createElement('button');
     vBtn.className = 'act-btn buy';
-    vBtn.textContent = 'OPEN FOR SALE';
+    vBtn.textContent = 'FOR SALE';
     vBtn.onclick = () => showForSaleModal(state.pendingBuy);
     btns.appendChild(vBtn);
   } else if (state.phase === 'auction' && state.auction) {
@@ -607,12 +638,12 @@ function renderControls() {
     const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
     prompt.textContent = `Auction: ${bidder?.name || '...'} is bidding...`;
   } else if (state.phase === 'end') {
-    prompt.textContent = 'Tap Done to end your turn';
     const eBtn = document.createElement('button');
     eBtn.className = 'act-btn buy';
     eBtn.textContent = 'DONE';
     eBtn.onclick = () => { boardMode = null; dispatch('END_TURN'); };
     btns.appendChild(eBtn);
+    prompt.textContent = 'Tap Done to end your turn';
   }
 }
 
@@ -622,22 +653,24 @@ function buildMiniDeedHTML(tileId, priceBadge = false) {
   if (!t) return '';
   if (t.type === 'property') {
     const hex = COLOR_GROUPS[t.group].hex;
+    const h = SVG_ICONS.house;
+    const ht = SVG_ICONS.hotel;
     return `<div class="mini-deed">
       <div class="mini-deed-head" style="background:${hex}">${t.name}</div>
       <div class="mini-deed-body">
-        <div style="text-align:center;font-size:12px;margin-bottom:2px;">${priceBadge ? `<span style="background:#2e8b22;color:#fff;padding:1px 4px;border-radius:3px;font-size:9px;margin-right:3px;">₹${t.price}</span>` : ''}RENT ₹ ${t.rents[0]}</div>
-        <div class="mini-deed-row"><span>🏠</span><span>₹ ${t.rents[1]}</span></div>
-        <div class="mini-deed-row"><span>🏠🏠</span><span>₹ ${t.rents[2]}</span></div>
-        <div class="mini-deed-row"><span>🏠🏠🏠</span><span>₹ ${t.rents[3]}</span></div>
-        <div class="mini-deed-row"><span>🏠🏠🏠🏠</span><span>₹ ${t.rents[4]}</span></div>
-        <div class="mini-deed-row"><span>🏨</span><span>₹ ${t.rents[5]}</span></div>
-        <div style="text-align:center;font-size:8.5px;margin-top:2px;color:#555;">Build ₹${t.buildCost} · Mortgage ₹${t.mortgage}</div>
+        <div style="text-align:center;font-size:12px;margin-bottom:3px;">${priceBadge ? `<span style="background:#1fa314;color:#fff;padding:1px 4px;border-radius:3px;font-size:9px;margin-right:3px;">₹${t.price}</span>` : ''}RENT ₹ ${t.rents[0]}</div>
+        <div class="mini-deed-row"><span>${h}</span><span>₹ ${t.rents[1]}</span></div>
+        <div class="mini-deed-row"><span>${h}${h}</span><span>₹ ${t.rents[2]}</span></div>
+        <div class="mini-deed-row"><span>${h}${h}${h}</span><span>₹ ${t.rents[3]}</span></div>
+        <div class="mini-deed-row"><span>${h}${h}${h}${h}</span><span>₹ ${t.rents[4]}</span></div>
+        <div class="mini-deed-row"><span>${ht}</span><span>₹ ${t.rents[5]}</span></div>
+        <div style="text-align:center;font-size:8.5px;margin-top:3px;color:#555;">Build ₹${t.buildCost} · Mortgage ₹${t.mortgage}</div>
       </div>
     </div>`;
   }
   if (t.type === 'station') {
     return `<div class="mini-deed">
-      <div class="mini-deed-head" style="background:#455a64">${t.name}</div>
+      <div class="mini-deed-head" style="background:#546e7a">${t.name}</div>
       <div class="mini-deed-body">
         <div style="text-align:center;font-size:12px;margin-bottom:4px;">RENT ₹ 25</div>
         <div class="mini-deed-row"><span>2 stations</span><span>₹ 50</span></div>
@@ -672,7 +705,7 @@ function showForSaleModal(tileId) {
         <button class="auc-btn red" id="fs-auc">AUCTION</button>
       </div>
     </div>
-  `, '#ef6c00', 'cream');
+  `, '#f07600', 'cream');
   $('fs-buy').onclick = () => { if (canBuy) { closeModal(); dispatch('BUY'); } };
   $('fs-auc').onclick = () => { closeModal(); dispatch('START_AUCTION'); };
 }
@@ -686,18 +719,19 @@ function showLandBoughtModal(lb) {
       ${buildMiniDeedHTML(lb.tileId)}
       <div class="popup-side">
         <div class="tag-bought">₹ ${lb.price}</div>
-        <div style="font-size:32px;line-height:1;">${buyer.emoji}</div>
+        <div style="width:42px;height:56px;">${makePawnSVG(buyer.color, 'bought-pawn')}</div>
         <div class="buyer-pill" style="background:${buyer.color}">${buyer.name}</div>
       </div>
     </div>
-  `, '#ef6c00', 'cream');
+  `, '#f07600', 'cream');
   clearTimeout(boughtTimer);
   boughtTimer = setTimeout(() => {
     if (state?.lastBought?.ts === lb.ts) {
       closeModal();
       state.lastBought = null;
+      scheduleBotIfNeeded();
     }
-  }, 1900);
+  }, 1800);
 }
 
 function showAuctionModal() {
@@ -733,7 +767,7 @@ function showAuctionModal() {
         </div>
       </div>
     ` : `<div style="text-align:center;margin-top:10px;font-weight:800;font-size:12px;color:#555;">Waiting for ${bidder.name}...</div>`}
-  `, '#ef6c00', 'cream');
+  `, '#f07600', 'cream');
 
   if (isMyTurn) {
     const sl = $('auc-slider');
@@ -754,7 +788,10 @@ function showAuctionModal() {
 function checkPendingPopups() {
   if (!state) return;
   if (state.mode !== 'online') {
-    try { localStorage.setItem('biz_autosave', JSON.stringify(state)); } catch {}
+    try {
+      localStorage.setItem('biz_autosave', JSON.stringify(state));
+      flashSavedBadge();
+    } catch {}
   }
 
   if (state.lastBought) {
@@ -779,7 +816,7 @@ function checkPendingPopups() {
         <div class="card-inner-text">${c.text}</div>
       </div>
       <button class="modal-close" id="btn-card-ok">OK</button>
-    `, '#ef6c00', 'cream');
+    `, '#f07600', 'cream');
     $('btn-card-ok').onclick = () => {
       closeModal();
       dispatch('DISMISS_CARD');
@@ -797,46 +834,48 @@ function showTileDeed(tileId) {
 
   if (t.type === 'property') {
     const hex = COLOR_GROUPS[t.group].hex;
+    const h = SVG_ICONS.house;
+    const ht = SVG_ICONS.hotel;
     openModal(`
       <div class="modal-title" style="background:${hex}">${t.name}</div>
-      <div style="text-align:center;font-size:20px;font-weight:900">RENT ₹ ${t.rents[0]}</div>
+      <div style="text-align:center;font-size:21px;font-weight:900">RENT ₹ ${t.rents[0]}</div>
       <div class="deed-sub">Rent is doubled on owning all unimproved sites in the group.</div>
       <table class="deed-table">
-        <tr><td>🏠 1 House</td><td>₹ ${t.rents[1]}</td></tr>
-        <tr><td>🏠🏠 2 Houses</td><td>₹ ${t.rents[2]}</td></tr>
-        <tr><td>🏠🏠🏠 3 Houses</td><td>₹ ${t.rents[3]}</td></tr>
-        <tr><td>🏠🏠🏠🏠 4 Houses</td><td>₹ ${t.rents[4]}</td></tr>
-        <tr><td>🏨 Hotel</td><td>₹ ${t.rents[5]}</td></tr>
+        <tr><td>${h}</td><td>₹ ${t.rents[1]}</td></tr>
+        <tr><td>${h}${h}</td><td>₹ ${t.rents[2]}</td></tr>
+        <tr><td>${h}${h}${h}</td><td>₹ ${t.rents[3]}</td></tr>
+        <tr><td>${h}${h}${h}${h}</td><td>₹ ${t.rents[4]}</td></tr>
+        <tr><td>${ht}</td><td>₹ ${t.rents[5]}</td></tr>
       </table>
       <div class="deed-meta">
-        Price: ₹${t.price} · Build: ₹${t.buildCost} each<br/>
-        Mortgage: ₹${t.mortgage}
+        Price: ₹${t.price} · Construction ₹${t.buildCost} each<br/>
+        Mortgage ₹${t.mortgage}
         ${owner ? `<br/><span style="color:${owner.color}">Owned by ${owner.name}</span>` : ''}
       </div>
       <button class="modal-close" id="m-close">CLOSE</button>
     `, hex);
   } else if (t.type === 'station') {
     openModal(`
-      <div class="modal-title" style="background:#455a64">${t.name}</div>
-      <div style="text-align:center;font-size:20px;font-weight:900">RENT ₹ 25</div>
+      <div class="modal-title" style="background:#546e7a">${t.name}</div>
+      <div style="text-align:center;font-size:21px;font-weight:900">RENT ₹ 25</div>
       <table class="deed-table" style="margin-top:8px">
         <tr><td>2 Stations</td><td>₹ 50</td></tr>
         <tr><td>3 Stations</td><td>₹ 100</td></tr>
         <tr><td>4 Stations</td><td>₹ 200</td></tr>
       </table>
-      <div class="deed-meta">Price: ₹${t.price} · Mortgage: ₹${t.mortgage}
+      <div class="deed-meta">Price: ₹${t.price} · Mortgage ₹${t.mortgage}
         ${owner ? `<br/><span style="color:${owner.color}">Owned by ${owner.name}</span>` : ''}
       </div>
       <button class="modal-close" id="m-close">CLOSE</button>
-    `, '#455a64');
+    `, '#546e7a');
   } else if (t.type === 'utility') {
     openModal(`
       <div class="modal-title" style="background:#0277bd">${t.name}</div>
-      <p style="text-align:center;font-weight:700;font-size:14px;">
-        If one Utility is owned, rent is <b>4×</b> dice roll.<br/><br/>
-        If both Utilities are owned, rent is <b>10×</b> dice roll.
+      <p style="text-align:center;font-weight:700;font-size:14px;line-height:1.45;">
+        If one Utility is owned, rent is <b>4×</b> amount shown on dice.<br/><br/>
+        If both Utilities are owned, rent is <b>10×</b> amount shown on dice.
       </p>
-      <div class="deed-meta">Price: ₹${t.price} · Mortgage: ₹${t.mortgage}
+      <div class="deed-meta">Price: ₹${t.price} · Mortgage ₹${t.mortgage}
         ${owner ? `<br/><span style="color:${owner.color}">Owned by ${owner.name}</span>` : ''}
       </div>
       <button class="modal-close" id="m-close">CLOSE</button>
@@ -851,7 +890,7 @@ function showTileDeed(tileId) {
   $('m-close').onclick = closeModal;
 }
 
-function showPlayerInfo(playerId) {
+function showPlayerInfo(playerId, idx = 0) {
   if (!state) return;
   const p = getPlayer(state, playerId);
   if (!p) return;
@@ -862,31 +901,32 @@ function showPlayerInfo(playerId) {
     if (h === 5) hotels++;
     else houses += h;
   }
-  const nw = getPlayerNetWorth(state, playerId);
   const propsHtml = owned.length
     ? owned.map((t) => {
         const pr = state.properties[t.id];
         const col = t.group ? COLOR_GROUPS[t.group].hex : '#546e7a';
-        return `<div style="display:flex;justify-content:space-between;padding:5px 8px;margin:3px 0;background:#fff;border-left:6px solid ${col};border-radius:6px;font-size:12px;font-weight:700;">
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 9px;margin:3px 0;background:#fff;border-left:6px solid ${col};border-radius:6px;font-size:12px;font-weight:700;">
           <span>${t.name}${pr.mortgaged ? ' (M)' : ''}</span>
-          <span>${pr.houses === 5 ? '🏨' : pr.houses > 0 ? '🏠×' + pr.houses : '₹' + t.price}</span>
+          <span>${pr.houses === 5 ? SVG_ICONS.hotel : pr.houses > 0 ? SVG_ICONS.house + ' ×' + pr.houses : '₹' + t.price}</span>
         </div>`;
       }).join('')
-    : '<div style="text-align:center;padding:18px;font-weight:800;color:#8d6e63;">Owns no property.</div>';
+    : '<div style="text-align:center;padding:18px;font-weight:800;color:#7a5e2c;">Owns no property.</div>';
 
   openModal(`
-    <div class="modal-title" style="background:#00a896">PLAYER INFORMATION</div>
+    <div class="modal-title" style="background:#00b4a0">PLAYER INFORMATION</div>
     <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:6px 0 10px;">
-      <div class="p-av" style="width:62px;height:62px;font-size:34px;border-color:${p.color}">${p.emoji}</div>
+      <div style="width:62px;height:62px;border-radius:50%;overflow:hidden;border:3.5px solid ${p.color};box-shadow:0 3px 8px rgba(0,0,0,0.25);">${makeAvatarSVG(idx)}</div>
       <div>
-        <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:4px;">${p.name}</div>
-        <div style="font-weight:900;font-size:17px;color:#2e7d32;">💵 ₹ ${p.cash}</div>
+        <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:5px;">${p.name}</div>
+        <div style="display:flex;align-items:center;gap:6px;font-weight:900;font-size:17px;color:#1b8a10;">
+          <span style="width:26px;height:16px;display:inline-block;">${makeCashSVG('bill-svg')}</span> ₹ ${p.cash}
+        </div>
       </div>
     </div>
-    <div style="text-align:center;font-size:15px;font-weight:900;margin-bottom:10px;">🏠 ${houses} &nbsp;&nbsp;&nbsp;&nbsp; 🏨 ${hotels}</div>
+    <div style="text-align:center;font-size:15px;font-weight:900;margin-bottom:10px;">${SVG_ICONS.house} ${houses} &nbsp;&nbsp;&nbsp;&nbsp; ${SVG_ICONS.hotel} ${hotels}</div>
     <div style="max-height:190px;overflow-y:auto;">${propsHtml}</div>
     <button class="modal-close" id="m-close">CLOSE</button>
-  `, '#00a896', 'player-modal');
+  `, '#00b4a0', 'player-modal');
   $('m-close').onclick = closeModal;
 }
 
@@ -943,7 +983,7 @@ function showTradeModal() {
       </div>
       <button class="big-btn green" id="tr-send" style="margin-top:6px;">SEND OFFER</button>
       <button class="modal-close" id="m-close">CANCEL</button>
-    `, '#e65100');
+    `, '#e65100', 'cream');
 
     $('tr-target').onchange = (e) => { targetId = e.target.value; reqProps.clear(); renderTrade(); };
     document.querySelectorAll('[data-my]').forEach((el) => {
@@ -971,7 +1011,6 @@ function showTradeModal() {
         offerProps: [...offerProps],
         requestProps: [...reqProps],
       });
-      // For local/CPU games, immediately show response prompt
       if (state.mode !== 'online') {
         const target = getPlayer(state, targetId);
         if (target?.isBot) {
@@ -1005,7 +1044,7 @@ function showIncomingTradeModal(tr) {
       <button class="big-btn green" id="tr-yes">ACCEPT</button>
       <button class="big-btn red" id="tr-no">DECLINE</button>
     </div>
-  `, '#1565c0');
+  `, '#1565c0', 'cream');
   $('tr-yes').onclick = () => { closeModal(); handleOrSendTradeResp(tr.toId, true); };
   $('tr-no').onclick = () => { closeModal(); handleOrSendTradeResp(tr.toId, false); };
 }
@@ -1028,7 +1067,7 @@ function showMenuModal() {
       <button class="big-btn red" id="mn-home">🏠 Exit to Home</button>
     </div>
     <button class="modal-close" id="m-close">RESUME GAME</button>
-  `, '#1565c0');
+  `, '#1565c0', 'cream');
   $('mn-update').onclick = () => showUpdateModal();
   $('mn-fair').onclick = () => showFairnessModal();
   $('mn-sound').onclick = () => { sfx.setMuted(!sfx.muted); showMenuModal(); };
@@ -1038,6 +1077,7 @@ function showMenuModal() {
     net.destroy();
     state = null;
     boardMode = null;
+    pawnLayer.syncInstant(null);
     showScreen('home');
   };
   $('m-close').onclick = closeModal;
@@ -1053,7 +1093,7 @@ async function showUpdateModal() {
     <div class="prog-bg hidden" id="upd-prog-bg"><div class="prog-fill" id="upd-prog" style="width:0%"></div></div>
     <div id="upd-actions"></div>
     <button class="modal-close" id="m-close">CLOSE</button>
-  `, '#2e7d32');
+  `, '#2e7d32', 'cream');
   $('m-close').onclick = closeModal;
 
   try {
@@ -1119,12 +1159,11 @@ async function silentUpdateCheck() {
   } catch {}
 }
 
-// ===== FAIR BOT AI (uses exact same crypto-RNG dice — ZERO bias!) =====
+// ===== FAIR BOT AI (exact same crypto-RNG dice — ZERO bias!) =====
 function scheduleBotIfNeeded() {
   clearTimeout(botTimer);
-  if (!state || state.phase === 'gameover' || state.mode === 'online') return;
+  if (!state || isAnimating || state.phase === 'gameover' || state.mode === 'online') return;
 
-  // Handle fair bot bidding during Auction
   if (state.phase === 'auction' && state.auction) {
     const a = state.auction;
     const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
@@ -1139,7 +1178,7 @@ function scheduleBotIfNeeded() {
       } else {
         handleIntent(bidder.id, 'AUCTION_FOLD');
       }
-    }, 800);
+    }, 820);
     return;
   }
 
@@ -1147,7 +1186,8 @@ function scheduleBotIfNeeded() {
   if (!cp || !cp.isBot || cp.bankrupt) return;
 
   botTimer = setTimeout(() => {
-    if (!state || currentPlayer(state)?.id !== cp.id) return;
+    if (!state || isAnimating || currentPlayer(state)?.id !== cp.id) return;
+    if (state.lastBought) return;
     if (state.pendingCard) {
       closeModal();
       handleIntent(cp.id, 'DISMISS_CARD');
@@ -1206,7 +1246,7 @@ function renderLocalLobby() {
     const row = document.createElement('div');
     row.className = 'pi-row';
     row.innerHTML = `
-      <div class="pi-dot" style="background:${p.color}">${p.emoji}</div>
+      <div class="pi-dot" style="border-color:${p.color}">${makeAvatarSVG(i)}</div>
       <input type="text" maxlength="14" value="${p.name}" data-idx="${i}" />
       <button class="pi-toggle ${p.isBot ? 'bot' : ''}" data-bot="${i}">${p.isBot ? 'CPU' : 'HUMAN'}</button>
     `;
@@ -1243,9 +1283,9 @@ function renderOnlineLobby(players, roomCode, isHost) {
     $('btn-start-online').classList.toggle('hidden', players.length < 2);
   }
   const list = $('online-player-list');
-  list.innerHTML = players.map((p) => `
+  list.innerHTML = players.map((p, i) => `
     <div class="op-item">
-      <div class="pi-dot" style="background:${p.color}">${p.emoji}</div>
+      <div class="pi-dot" style="border-color:${p.color}">${makeAvatarSVG(i)}</div>
       <span>${p.name} ${p.isHost ? '👑' : ''}</span>
     </div>
   `).join('');
@@ -1258,7 +1298,7 @@ $('home-profile-chip').onclick = () => {
     <div class="modal-title" style="background:#1565c0">Your Profile Name</div>
     <input id="prof-input" type="text" maxlength="14" value="${localProfileName}" style="width:100%;padding:10px;border-radius:10px;border:2px solid #ccc;font-size:15px;font-weight:800;" />
     <button class="big-btn green" id="prof-save" style="margin-top:10px;">SAVE</button>
-  `, '#1565c0');
+  `, '#1565c0', 'cream');
   $('prof-save').onclick = () => {
     const v = $('prof-input').value.trim();
     if (v) {
@@ -1279,6 +1319,25 @@ $('btn-home-fair').onclick = showFairnessModal;
 $('btn-home-update').onclick = showUpdateModal;
 $('btn-version-pill').onclick = showUpdateModal;
 
+$('btn-resume-save').onclick = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('biz_autosave'));
+    if (!saved?.players?.length) return;
+    state = saved;
+    state.lastBought = null;
+    boardMode = null;
+    lastCashById = captureCashMap(state);
+    buildBoardDOM();
+    showScreen('game');
+    renderGame();
+    requestAnimationFrame(() => pawnLayer.introDrop(state));
+    checkPendingPopups();
+    scheduleBotIfNeeded();
+  } catch {
+    toast('Could not load saved game');
+  }
+};
+
 $('btn-mode-cpu').onclick = () => { sfx.click(); openLocalLobby('cpu'); };
 $('btn-mode-local').onclick = () => { sfx.click(); openLocalLobby('local'); };
 $('btn-mode-online').onclick = () => { sfx.click(); openOnlineLobby(); };
@@ -1297,12 +1356,14 @@ $('btn-start-local').onclick = () => {
     emoji: p.emoji,
   }));
   state = createInitialState(cfgs, localSetup.mode);
+  lastCashById = captureCashMap(state);
   boardMode = null;
   buildBoardDOM();
   showScreen('game');
-  renderDie($('die1'), 1);
-  renderDie($('die2'), 6);
+  setDieFace($('die1'), 1);
+  setDieFace($('die2'), 6);
   renderGame();
+  requestAnimationFrame(() => pawnLayer.introDrop(state));
   scheduleBotIfNeeded();
 };
 
@@ -1350,13 +1411,15 @@ $('btn-join-room').onclick = async () => {
 $('btn-start-online').onclick = () => {
   if (!net.isHost || net.lobbyPlayers.length < 2) return;
   state = createInitialState(net.lobbyPlayers, 'online');
+  lastCashById = captureCashMap(state);
   boardMode = null;
   buildBoardDOM();
   net.broadcastState(state, []);
   showScreen('game');
-  renderDie($('die1'), 1);
-  renderDie($('die2'), 6);
+  setDieFace($('die1'), 1);
+  setDieFace($('die2'), 6);
   renderGame();
+  requestAnimationFrame(() => pawnLayer.introDrop(state));
 };
 
 // In-game action bar
@@ -1374,17 +1437,17 @@ function toggleBoardMode(mode) {
   boardMode = mode;
   renderGame();
   const hints = {
-    build: { title: 'BUILD', text: 'To BUILD a House or Hotel, tap on highlighted land on the board.<br/><small>Note: You need to own all properties under the same coloured group to build. They must be built symmetrically.</small>', icon: '🏠' },
-    sell: { title: 'SELL', text: 'To SELL a House or Hotel, tap on highlighted land on the board.', icon: '🏨' },
-    mortgage: { title: 'MORTGAGE', text: 'To MORTGAGE, tap on the highlighted land.', icon: '🚫' },
-    redeem: { title: 'REDEEM', text: 'To REDEEM, tap on the highlighted land.', icon: '✅' },
+    build: { title: 'BUILD', text: 'To BUILD a House or Hotel, tap on highlighted land on the board.<br/><small>Note: You need to own all properties under the same coloured group to build. They must be built symmetrically.</small>', icon: SVG_ICONS.house },
+    sell: { title: 'SELL', text: 'To SELL a House or Hotel, tap on highlighted land on the board.', icon: SVG_ICONS.hotel },
+    mortgage: { title: 'MORTGAGE', text: 'To MORTGAGE, tap on the highlighted land.', icon: `<span style="display:inline-block;width:54px;height:54px;">${SVG_ICONS.mortgageStamp}</span>` },
+    redeem: { title: 'REDEEM', text: 'To REDEEM, tap on the highlighted land.', icon: `<span style="display:inline-block;width:54px;height:54px;">${SVG_ICONS.mortgageStamp}</span>` },
   };
   const h = hints[mode];
   if (h) {
     openModal(`
       <div class="modal-title" style="background:#ef6c00">${h.title}</div>
       <div style="text-align:center;font-weight:800;font-size:14px;padding:6px 4px;">${h.text}</div>
-      <div style="text-align:center;font-size:44px;margin:10px 0;">${h.icon}</div>
+      <div style="text-align:center;margin:14px 0;transform:scale(1.6);">${h.icon}</div>
       <button class="modal-close" id="m-close">CLOSE</button>
     `, '#ef6c00', 'cream');
     $('m-close').onclick = closeModal;
@@ -1403,4 +1466,5 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 buildBoardDOM();
+refreshResumeButton();
 silentUpdateCheck();

@@ -1,6 +1,6 @@
 {
-  "version": "2.0.0",
-  "build": 4,
+  "version": "3.0.0",
+  "build": 5,
   "released": "2026-12-30",
-  "notes": "Full video-matched gameplay & UI: FOR SALE / LAND BOUGHT / AUCTION modals with slider & bid history, CHANCE/CHEST card popup, owned tile lawn flags, blurred tumbling dice animation, green DONE button, and auto-save."
+  "notes": "Brighter pixel-matched Business UI (exact cqw layout, custom SVG icons, 5 vector tree clusters, 3D beveled action bar & player cards) + complete 60fps animation overhaul: real 3D tumbling dice cubes with bounce physics & shadows, smooth parabolic tile-by-tile SVG pawn hops, 3D flying card-flip draw animation, flying cash bills, rolling money counters, floating +₹/-₹ popups, house/flag drop bursts, and confetti!"
 }

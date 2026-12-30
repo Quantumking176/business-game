@@ -185,12 +185,14 @@ export function getPlayerNetWorth(state, playerId) {
   return total;
 }
 
-function sendToJail(state, player) {
+function sendToJail(state, player, events = null) {
+  const from = player.pos;
   player.pos = 10;
   player.inJail = true;
   player.jailTurns = 0;
   state.doublesCount = 0;
   state.phase = 'end';
+  if (events) events.push({ type: 'jailMove', playerId: player.id, from, to: 10 });
   addLog(state, `${player.name} was sent to Jail!`);
 }
 
@@ -288,10 +290,10 @@ function applyLanding(state, player, tileId, events, opts = {}) {
     addLog(state, `${player.name} is just visiting Jail.`);
   } else if (tile.type === 'gotojail') {
     events.push({ type: 'jail', playerId: player.id });
-    sendToJail(state, player);
+    sendToJail(state, player, events);
     return;
   } else if (tile.type === 'tax') {
-    events.push({ type: 'pay', playerId: player.id, amount: tile.amount });
+    events.push({ type: 'pay', playerId: player.id, amount: tile.amount, reason: 'tax' });
     addLog(state, `${player.name} pays ${tile.name}: ₹${tile.amount}.`);
     if (chargePlayer(state, player, tile.amount, null, tile.name) === false) return;
   } else if (tile.type === 'chance' || tile.type === 'chest') {
@@ -313,7 +315,7 @@ function applyLanding(state, player, tileId, events, opts = {}) {
       } else {
         const owner = getPlayer(state, prop.owner);
         const rent = calcRent(state, tileId, state.lastDice?.total || 0, !!opts.doubleStation);
-        events.push({ type: 'pay', playerId: player.id, to: owner.id, amount: rent });
+        events.push({ type: 'pay', playerId: player.id, to: owner.id, amount: rent, tileId });
         addLog(state, `${player.name} pays ₹${rent} rent to ${owner.name} for ${tile.name}.`);
         if (chargePlayer(state, player, rent, owner.id, `Rent for ${tile.name}`) === false) return;
       }
@@ -333,21 +335,16 @@ function applyCard(state, player, card, events) {
     }
   } else if (card.action === 'jail') {
     events.push({ type: 'jail', playerId: player.id });
-    sendToJail(state, player);
+    sendToJail(state, player, events);
     return;
   } else if (card.action === 'jailCard') {
     player.jailCards += 1;
   } else if (card.action === 'moveTo') {
     const oldPos = player.pos;
-    if (card.collectGo && card.target < oldPos) {
+    if ((card.collectGo && card.target < oldPos) || (card.target === 0 && oldPos !== 0)) {
       player.cash += GO_SALARY;
       addLog(state, `${player.name} passed GO and collected ₹${GO_SALARY}.`);
-      events.push({ type: 'cash', playerId: player.id, amount: GO_SALARY });
-    }
-    if (card.target === 0 && oldPos !== 0) {
-      player.cash += GO_SALARY;
-      addLog(state, `${player.name} collected ₹${GO_SALARY} for reaching GO.`);
-      events.push({ type: 'cash', playerId: player.id, amount: GO_SALARY });
+      events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
     }
     player.pos = card.target;
     events.push({ type: 'move', playerId: player.id, from: oldPos, to: card.target });
@@ -365,7 +362,7 @@ function applyCard(state, player, card, events) {
     const target = STATION_TILES.find((s) => s > oldPos) ?? STATION_TILES[0];
     if (target < oldPos) {
       player.cash += GO_SALARY;
-      events.push({ type: 'cash', playerId: player.id, amount: GO_SALARY });
+      events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
     }
     player.pos = target;
     events.push({ type: 'move', playerId: player.id, from: oldPos, to: target });
@@ -376,7 +373,7 @@ function applyCard(state, player, card, events) {
     const target = UTILITY_TILES.find((u) => u > oldPos) ?? UTILITY_TILES[0];
     if (target < oldPos) {
       player.cash += GO_SALARY;
-      events.push({ type: 'cash', playerId: player.id, amount: GO_SALARY });
+      events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
     }
     player.pos = target;
     events.push({ type: 'move', playerId: player.id, from: oldPos, to: target });
@@ -401,16 +398,18 @@ function applyCard(state, player, card, events) {
       const take = Math.min(other.cash, card.amount);
       other.cash -= take;
       total += take;
+      if (take > 0) events.push({ type: 'pay', playerId: other.id, to: player.id, amount: take });
     }
     player.cash += total;
-    events.push({ type: 'cash', playerId: player.id, amount: total });
   } else if (card.action === 'payEach') {
     const others = state.players.filter((o) => o.id !== player.id && !o.bankrupt);
     const total = others.length * card.amount;
     if (player.cash >= total) {
       player.cash -= total;
-      for (const o of others) o.cash += card.amount;
-      events.push({ type: 'pay', playerId: player.id, amount: total });
+      for (const o of others) {
+        o.cash += card.amount;
+        events.push({ type: 'pay', playerId: player.id, to: o.id, amount: card.amount });
+      }
     } else {
       if (chargePlayer(state, player, total, null, 'Chairman payment') === false) return;
     }
@@ -476,7 +475,7 @@ export function performRoll(state) {
     if (state.doublesCount >= 3) {
       addLog(state, `${player.name} rolled 3 doubles in a row — Go to Jail!`);
       events.push({ type: 'jail', playerId: player.id });
-      sendToJail(state, player);
+      sendToJail(state, player, events);
       return events;
     }
   } else {
@@ -485,13 +484,14 @@ export function performRoll(state) {
 
   const oldPos = player.pos;
   const newPos = (oldPos + roll.total) % 40;
-  if (newPos < oldPos) {
+  const passedGo = newPos < oldPos;
+  if (passedGo) {
     player.cash += GO_SALARY;
     addLog(state, `${player.name} passed GO and collected ₹${GO_SALARY}!`);
-    events.push({ type: 'cash', playerId: player.id, amount: GO_SALARY });
   }
   player.pos = newPos;
-  events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos });
+  events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos, passedGo });
+  if (passedGo) events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
   applyLanding(state, player, newPos, events);
   return events;
 }
