@@ -84,8 +84,9 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
-function openModal(html, borderColor = '#e65100') {
+function openModal(html, borderColor = '#ef6c00', extraClass = '') {
   const box = $('modal-box');
+  box.className = 'modal-box' + (extraClass ? ' ' + extraClass : '');
   box.style.borderColor = borderColor;
   box.innerHTML = html;
   $('modal-overlay').classList.remove('hidden');
@@ -174,24 +175,113 @@ function handleIntent(actorId, action, payload = {}) {
     net.broadcastState(state, events);
   }
 
-  handleEvents(events);
+  const hasAnim = events.some((e) => e.type === 'dice' || e.type === 'move');
+  if (hasAnim) {
+    handleEvents(events);
+  } else {
+    handleEvents(events);
+    renderGame();
+    checkPendingPopups();
+    scheduleBotIfNeeded();
+  }
+}
+
+async function handleEvents(events) {
+  let diceEvent = null;
+  let moveEvent = null;
+  for (const ev of events) {
+    if (ev.type === 'dice') diceEvent = ev;
+    else if (ev.type === 'move') moveEvent = ev;
+  }
+
+  if (diceEvent) {
+    await animateDiceAsync(diceEvent.roll.die1, diceEvent.roll.die2);
+  }
+  if (moveEvent) {
+    await animatePawnMove(moveEvent.playerId, moveEvent.from, moveEvent.to);
+  }
+
+  for (const ev of events) {
+    if (ev.type === 'buy') sfx.buy();
+    else if (ev.type === 'cash') sfx.cash();
+    else if (ev.type === 'pay') sfx.pay();
+    else if (ev.type === 'card') sfx.card();
+    else if (ev.type === 'jail') sfx.jail();
+  }
+  if (state?.phase === 'gameover') sfx.win();
   renderGame();
   checkPendingPopups();
   scheduleBotIfNeeded();
 }
 
-function handleEvents(events) {
-  for (const ev of events) {
-    if (ev.type === 'dice') {
-      animateDice(ev.roll.die1, ev.roll.die2);
-    } else if (ev.type === 'buy') sfx.buy();
-    else if (ev.type === 'cash') sfx.cash();
-    else if (ev.type === 'pay') sfx.pay();
-    else if (ev.type === 'card') sfx.card();
-    else if (ev.type === 'jail') sfx.jail();
-    else if (ev.type === 'move') sfx.step();
-  }
-  if (state?.phase === 'gameover') sfx.win();
+function animateDiceAsync(d1, d2) {
+  return new Promise((resolve) => {
+    const box = $('dice-box');
+    box.classList.add('rolling');
+    sfx.dice();
+    isAnimating = true;
+    let ticks = 0;
+    const iv = setInterval(() => {
+      renderDie($('die1'), 1 + Math.floor(Math.random() * 6));
+      renderDie($('die2'), 1 + Math.floor(Math.random() * 6));
+      ticks++;
+      if (ticks >= 8) {
+        clearInterval(iv);
+        box.classList.remove('rolling');
+        renderDie($('die1'), d1);
+        renderDie($('die2'), d2);
+        isAnimating = false;
+        resolve();
+      }
+    }, 65);
+  });
+}
+
+function animatePawnMove(playerId, from, to) {
+  return new Promise((resolve) => {
+    if (!state || from === to) return resolve();
+    const player = getPlayer(state, playerId);
+    if (!player) return resolve();
+    const forwardDist = (to - from + 40) % 40;
+    const backwardDist = (from - to + 40) % 40;
+    const stepDir = backwardDist < forwardDist && backwardDist <= 5 ? -1 : 1;
+    const steps = stepDir === 1 ? forwardDist : backwardDist;
+    if (steps <= 0 || steps > 40) return resolve();
+
+    isAnimating = true;
+    let curr = from;
+    let count = 0;
+    const board = $('board');
+
+    const stepTick = () => {
+      // Remove temporary ghost pawn from previous tile
+      board.querySelectorAll('.pawn-anim').forEach((n) => n.remove());
+      curr = (curr + stepDir + 40) % 40;
+      count++;
+      const tileEl = board.querySelector(`.tile[data-tid="${curr}"] .pawns-layer`);
+      if (tileEl) {
+        const ghost = document.createElement('span');
+        ghost.className = 'pawn active-pawn hopping pawn-anim';
+        ghost.style.background = player.color;
+        tileEl.appendChild(ghost);
+      }
+      sfx.step();
+
+      if (count >= steps) {
+        setTimeout(() => {
+          board.querySelectorAll('.pawn-anim').forEach((n) => n.remove());
+          isAnimating = false;
+          resolve();
+        }, 140);
+      } else {
+        setTimeout(stepTick, 130);
+      }
+    };
+
+    // Hide the player's static pawn during hopping
+    renderGame(playerId);
+    stepTick();
+  });
 }
 
 // ===== DICE RENDERING =====
@@ -215,27 +305,6 @@ function renderDie(el, value) {
     }
   }
   el.innerHTML = html;
-}
-
-function animateDice(d1, d2) {
-  const box = $('dice-box');
-  box.classList.add('rolling');
-  sfx.dice();
-  isAnimating = true;
-  let ticks = 0;
-  const iv = setInterval(() => {
-    renderDie($('die1'), 1 + Math.floor(Math.random() * 6));
-    renderDie($('die2'), 1 + Math.floor(Math.random() * 6));
-    ticks++;
-    if (ticks >= 7) {
-      clearInterval(iv);
-      box.classList.remove('rolling');
-      renderDie($('die1'), d1);
-      renderDie($('die2'), d2);
-      isAnimating = false;
-      renderControls();
-    }
-  }, 60);
 }
 
 // ===== BOARD BUILDING (Exact 40 tiles) =====
@@ -265,16 +334,16 @@ function buildBoardDOM() {
 
     if (t.type === 'go') {
       el.classList.add('tile-go');
-      el.innerHTML = `<div class="c-icon">⬅️</div><div>GO</div><div style="font-size:5px">+₹200</div>`;
+      el.innerHTML = `<div class="corner-rot"><div style="font-size:6px;font-weight:900">GO</div><div class="c-icon">🟩</div><div style="font-size:5px;font-weight:900">⬅ ₹200</div></div>`;
     } else if (t.type === 'jail') {
       el.classList.add('tile-jail');
-      el.innerHTML = `<div class="c-icon">🏛️</div><div>JAIL</div><div style="font-size:4.6px">VISITING</div>`;
+      el.innerHTML = `<div class="corner-rot"><div style="font-size:4.5px;font-weight:900">IN</div><div class="c-icon">🏛️</div><div style="font-size:5.5px;font-weight:900">JAIL</div></div>`;
     } else if (t.type === 'parking') {
       el.classList.add('tile-parking');
-      el.innerHTML = `<div class="c-icon">🅿️</div><div>FREE<br/>PARKING</div>`;
+      el.innerHTML = `<div class="corner-rot"><div style="font-size:5px;font-weight:900">FREE</div><div class="c-icon">🚗</div><div style="font-size:4.8px;font-weight:900">PARKING</div></div>`;
     } else if (t.type === 'gotojail') {
       el.classList.add('tile-gotojail');
-      el.innerHTML = `<div class="c-icon">👮</div><div>GO TO<br/>JAIL</div>`;
+      el.innerHTML = `<div class="corner-rot"><div style="font-size:4.8px;font-weight:900">GO TO</div><div class="c-icon">🔗</div><div style="font-size:5.2px;font-weight:900">JAIL</div></div>`;
     } else if (t.type === 'property') {
       const hex = COLOR_GROUPS[t.group].hex;
       el.innerHTML = `
@@ -343,12 +412,12 @@ function onTileClick(tileId) {
 }
 
 // ===== GAME RENDERING =====
-function renderGame() {
+function renderGame(hidePawnPlayerId = null) {
   if (!state) return;
   const highlights = getHighlightedTiles();
   const cp = currentPlayer(state);
 
-  // Tiles: owner dot, houses/hotel, mortgaged, highlights, pawns
+  // Tiles: owner bar, houses/hotel, mortgaged, highlights, pawns
   const board = $('board');
   for (const t of TILES) {
     const el = board.querySelector(`.tile[data-tid="${t.id}"]`);
@@ -358,18 +427,18 @@ function renderGame() {
     const prop = state.properties[t.id];
     el.classList.toggle('mortgaged', !!prop?.mortgaged);
 
-    // Owner dot
-    let dot = el.querySelector('.owner-dot');
+    // Owner colored bar
+    let bar = el.querySelector('.owner-bar');
     if (prop?.owner) {
       const owner = getPlayer(state, prop.owner);
-      if (!dot) {
-        dot = document.createElement('div');
-        dot.className = 'owner-dot';
-        el.appendChild(dot);
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'owner-bar';
+        el.appendChild(bar);
       }
-      dot.style.background = owner?.color || '#000';
-    } else if (dot) {
-      dot.remove();
+      bar.style.background = owner?.color || '#000';
+    } else if (bar) {
+      bar.remove();
     }
 
     // Houses / Hotel pips on color band
@@ -385,7 +454,7 @@ function renderGame() {
     const layer = el.querySelector('.pawns-layer');
     layer.innerHTML = '';
     for (const p of state.players) {
-      if (p.bankrupt || p.pos !== t.id) continue;
+      if (p.bankrupt || p.pos !== t.id || p.id === hidePawnPlayerId) continue;
       const pawn = document.createElement('span');
       pawn.className = 'pawn' + (cp && p.id === cp.id ? ' active-pawn' : '');
       pawn.style.background = p.color;
@@ -401,18 +470,17 @@ function renderGame() {
     $('mode-banner').classList.add('hidden');
   }
 
-  // Players grid
+  // Players grid (exact screenshot style: avatar + colored name pill + cash icon)
   const pg = $('players-grid');
   pg.innerHTML = '';
   for (const p of state.players) {
     const card = document.createElement('div');
     card.className = 'p-card' + (cp?.id === p.id ? ' active' : '') + (p.bankrupt ? ' bankrupt' : '');
-    const propCount = getOwnedTiles(state, p.id).length;
     card.innerHTML = `
       <div class="p-av" style="border-color:${p.color}">${p.emoji}</div>
       <div class="p-meta">
-        <div class="p-name">${p.name}${p.inJail ? ' 🔒' : ''}${p.isBot ? ' 🤖' : ''}</div>
-        <div class="p-cash">₹${p.cash} <span style="font-size:10px;opacity:0.75">(${propCount})</span></div>
+        <div class="p-name" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
+        <div class="p-cash">💵 ₹ ${p.cash}</div>
       </div>`;
     card.addEventListener('click', () => showPlayerInfo(p.id));
     pg.appendChild(card);
@@ -489,21 +557,26 @@ function renderControls() {
     }
   } else if (state.phase === 'buy' && state.pendingBuy != null) {
     const tile = TILES[state.pendingBuy];
-    prompt.textContent = `${tile.name} — ₹${tile.price}`;
+    prompt.textContent = `${tile.name} — ₹${tile.price} (Tap city on board for deed)`;
     const bBtn = document.createElement('button');
     bBtn.className = 'act-btn buy';
     bBtn.textContent = `BUY ₹${tile.price}`;
     bBtn.disabled = cp.cash < tile.price;
     bBtn.onclick = () => dispatch('BUY');
-    const pBtn = document.createElement('button');
-    pBtn.className = 'act-btn pass';
-    pBtn.textContent = 'PASS';
-    pBtn.onclick = () => dispatch('PASS');
-    const vBtn = document.createElement('button');
-    vBtn.className = 'act-btn end';
-    vBtn.textContent = 'DEED';
-    vBtn.onclick = () => showTileDeed(tile.id);
-    btns.append(bBtn, pBtn, vBtn);
+    btns.appendChild(bBtn);
+
+    // NO passing allowed — only allow skipping if player genuinely cannot afford it
+    if (cp.cash < tile.price) {
+      const noCashMsg = document.createElement('div');
+      noCashMsg.style.cssText = 'font-size:11px;font-weight:800;color:#ffeb3b;width:100%;text-align:center;';
+      noCashMsg.textContent = 'Not enough cash — mortgage/sell properties or continue';
+      btns.appendChild(noCashMsg);
+      const skipBtn = document.createElement('button');
+      skipBtn.className = 'act-btn pass';
+      skipBtn.textContent = 'CONTINUE';
+      skipBtn.onclick = () => dispatch('PASS');
+      btns.appendChild(skipBtn);
+    }
   } else if (state.phase === 'end') {
     prompt.textContent = `${cp.name}: Finish turn or build/trade`;
     const eBtn = document.createElement('button');
@@ -622,50 +695,32 @@ function showPlayerInfo(playerId) {
     : '<div style="text-align:center;padding:18px;font-weight:800;color:#8d6e63;">Owns no property.</div>';
 
   openModal(`
-    <div class="modal-title" style="background:${p.color}">${p.emoji} ${p.name}</div>
-    <div style="text-align:center;font-weight:900;font-size:18px;margin-bottom:4px;">₹${p.cash} <span style="font-size:12px;color:#555">(Net: ₹${nw})</span></div>
-    <div style="text-align:center;font-size:13px;font-weight:800;margin-bottom:10px;">🏠 ${houses} &nbsp;&nbsp; 🏨 ${hotels} &nbsp;&nbsp; 🎫 ${p.jailCards}</div>
-    <div style="max-height:200px;overflow-y:auto;">${propsHtml}</div>
+    <div class="modal-title" style="background:#00a896">PLAYER INFORMATION</div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:6px 0 10px;">
+      <div class="p-av" style="width:62px;height:62px;font-size:34px;border-color:${p.color}">${p.emoji}</div>
+      <div>
+        <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:4px;">${p.name}</div>
+        <div style="font-weight:900;font-size:17px;color:#2e7d32;">💵 ₹ ${p.cash}</div>
+      </div>
+    </div>
+    <div style="text-align:center;font-size:15px;font-weight:900;margin-bottom:10px;">🏠 ${houses} &nbsp;&nbsp;&nbsp;&nbsp; 🏨 ${hotels}</div>
+    <div style="max-height:190px;overflow-y:auto;">${propsHtml}</div>
     <button class="modal-close" id="m-close">CLOSE</button>
-  `, p.color);
+  `, '#00a896', 'player-modal');
   $('m-close').onclick = closeModal;
 }
 
 function showFairnessModal() {
-  const stats = state?.diceStats || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
-  const totalFaces = Object.values(stats).reduce((a, b) => a + b, 0);
-  const maxVal = Math.max(1, ...Object.values(stats));
-
-  let histHtml = '';
-  for (let i = 1; i <= 6; i++) {
-    const pct = totalFaces ? ((stats[i] / totalFaces) * 100).toFixed(1) : '0.0';
-    const w = Math.round((stats[i] / maxVal) * 100);
-    histHtml += `<div class="hist-row"><span>${i}</span><div class="hist-bar-bg"><div class="hist-bar" style="width:${w}%"></div></div><span style="min-width:62px;text-align:right">${stats[i]} (${pct}%)</span></div>`;
-  }
-
-  const logHtml = (state?.log || ['No game in progress yet.'])
-    .slice(0, 30)
+  const logHtml = (state?.log || ['No game events yet.'])
+    .slice(0, 40)
     .map((m) => `<div class="log-item">${m}</div>`)
     .join('');
 
-  const proofHtml = (state?.fairnessLog || [])
-    .slice(0, 10)
-    .map((r) => `<div class="log-item" style="font-family:monospace;font-size:10px;">#${r.seq} ${r.playerName}: <b>${r.die1}+${r.die2}</b> [${r.source}] ${r.raw1}</div>`)
-    .join('') || '<div class="log-item">Roll dice to generate cryptographic proofs.</div>';
-
   openModal(`
-    <div class="modal-title" style="background:#1565c0">⚖️ Fairness Proof & Log</div>
-    <div style="font-size:11px;font-weight:700;color:#1b5e20;margin-bottom:8px;">
-      ✅ 100% Unbiased Crypto-RNG (rejection sampling — zero modulo bias, zero rigging).
-    </div>
-    <div style="font-weight:900;font-size:12px;margin-bottom:4px;">Dice Face Distribution (${totalFaces} dice thrown · ideal 16.7% each):</div>
-    ${histHtml}
-    <div style="font-weight:900;font-size:12px;margin:10px 0 4px;">Recent Events:</div>
-    <div class="log-list" style="max-height:110px">${logHtml}</div>
-    <div style="font-weight:900;font-size:12px;margin:10px 0 4px;">Latest CSPRNG Proofs:</div>
-    <div class="log-list" style="max-height:90px">${proofHtml}</div>
+    <div class="modal-title" style="background:#1565c0">📋 Recent Events</div>
+    <div class="log-list">${logHtml}</div>
     <button class="modal-close" id="m-close">CLOSE</button>
-  `, '#1565c0');
+  `, '#1565c0', 'cream');
   $('m-close').onclick = closeModal;
 }
 
@@ -788,7 +843,7 @@ function showMenuModal() {
     <div class="modal-title" style="background:#1565c0">⚙️ Menu</div>
     <div style="display:flex;flex-direction:column;gap:8px;">
       <button class="big-btn green" id="mn-update">🔄 Check & Update App (No APK)</button>
-      <button class="big-btn blue" id="mn-fair">⚖️ Fairness Proof & Log</button>
+      <button class="big-btn blue" id="mn-fair">📋 Recent Events Log</button>
       <button class="big-btn orange" id="mn-sound">${sfx.muted ? '🔇 Sound: OFF' : '🔊 Sound: ON'}</button>
       <button class="big-btn red" id="mn-home">🏠 Exit to Home</button>
     </div>
@@ -1111,12 +1166,28 @@ $('dice-box').onclick = () => { if (canActNow() && state?.phase === 'roll') disp
 
 function toggleBoardMode(mode) {
   if (!state) return;
-  boardMode = boardMode === mode ? null : mode;
-  renderGame();
-  if (boardMode && getHighlightedTiles().length === 0) {
-    toast(`No properties available to ${mode.toUpperCase()}`);
+  if (boardMode === mode) {
     boardMode = null;
     renderGame();
+    return;
+  }
+  boardMode = mode;
+  renderGame();
+  const hints = {
+    build: { title: 'BUILD', text: 'To BUILD a House or Hotel, tap on highlighted land on the board.<br/><small>Note: You need to own all properties under the same coloured group to build. They must be built symmetrically.</small>', icon: '🏠' },
+    sell: { title: 'SELL', text: 'To SELL a House or Hotel, tap on highlighted land on the board.', icon: '🏨' },
+    mortgage: { title: 'MORTGAGE', text: 'To MORTGAGE, tap on the highlighted land.', icon: '🚫' },
+    redeem: { title: 'REDEEM', text: 'To REDEEM, tap on the highlighted land.', icon: '✅' },
+  };
+  const h = hints[mode];
+  if (h) {
+    openModal(`
+      <div class="modal-title" style="background:#ef6c00">${h.title}</div>
+      <div style="text-align:center;font-weight:800;font-size:14px;padding:6px 4px;">${h.text}</div>
+      <div style="text-align:center;font-size:44px;margin:10px 0;">${h.icon}</div>
+      <button class="modal-close" id="m-close">CLOSE</button>
+    `, '#ef6c00', 'cream');
+    $('m-close').onclick = closeModal;
   }
 }
 
