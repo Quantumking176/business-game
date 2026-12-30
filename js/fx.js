@@ -787,7 +787,7 @@ export class PawnLayer {
    * - True gravity parabola arc (4u(1-u)) with crisp anticipation, lean & landing squash
    * - Fires onPassGo() the EXACT instant the pawn touches GO so cash flies & rolls up immediately!
    */
-  hopPath(state, playerId, from, to, { directJail = false, onPassGo = null } = {}) {
+  hopPath(state, playerId, from, to, { directJail = false, onPassGo = null, stepDir: forcedDir = null, avoidGo = false } = {}) {
     return new Promise((resolve) => {
       this.stateRef = state;
       const player = state.players.find((p) => p.id === playerId);
@@ -800,7 +800,7 @@ export class PawnLayer {
       if (directJail) {
         const startPt = this._tileCenter(from, { ...player, inJail: false }, [player.id]);
         const endPt = this._tileCenter(10, { ...player, inJail: true }, [player.id]);
-        const dur = 860;
+        const dur = 1080;
         const t0 = performance.now();
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / dur);
@@ -835,7 +835,15 @@ export class PawnLayer {
 
       const fwd = (to - from + 40) % 40;
       const bwd = (from - to + 40) % 40;
-      const stepDir = bwd < fwd && bwd <= 5 ? -1 : 1;
+      let stepDir = 1;
+      if (forcedDir === -1 || forcedDir === 1) {
+        stepDir = forcedDir;
+      } else if (avoidGo) {
+        // Always travel the side that never passes GO (tile 0)
+        stepDir = to < from ? -1 : 1;
+      } else {
+        stepDir = bwd < fwd && bwd <= 5 ? -1 : 1;
+      }
       const steps = stepDir === 1 ? fwd : bwd;
       if (steps <= 0 || steps > 40) return resolve();
 
@@ -846,8 +854,8 @@ export class PawnLayer {
         pts.push({ tid, ...this._tileCenter(tid, { ...player, inJail: false }, [player.id]) });
       }
 
-      const hopDur = steps > 14 ? 118 : steps > 8 ? 168 : 215;
-      const hopH = steps > 12 ? 22 : 30;
+      const hopDur = steps > 14 ? 165 : steps > 8 ? 220 : 285;
+      const hopH = steps > 12 ? 24 : 32;
       let stepIdx = 0;
       let segStart = performance.now();
       let pauseUntil = 0;
@@ -909,7 +917,7 @@ export class PawnLayer {
         entry.shadow.style.transform = `scale(${1 - arc * 0.45})`;
         entry.shadow.style.opacity = String(0.62 - arc * 0.34);
 
-        if (u > 0.25 && u < 0.78 && now - lastTrail > 65) {
+        if (u > 0.25 && u < 0.78 && now - lastTrail > 80) {
           lastTrail = now;
           spawnTrail(x, y - lift * 0.35);
         }
@@ -926,7 +934,7 @@ export class PawnLayer {
         this._spawnRipple(p1.x, p1.y, isLast ? player.color : 'rgba(255,255,255,0.88)');
 
         // Fire GO money fly & counter roll IMMEDIATELY mid-hop!
-        const hitGo = p1.tid === 0 && stepDir === 1;
+        const hitGo = p1.tid === 0 && stepDir === 1 && !avoidGo;
         if (hitGo) {
           const goEl = this.board.querySelector('[data-tid="0"]');
           if (goEl) {
@@ -952,11 +960,11 @@ export class PawnLayer {
           setTimeout(() => {
             this.syncInstant(state, player.id);
             resolve();
-          }, 290);
+          }, 360);
         } else {
           // Continuous buttery rhythm (brief celebration pause only when passing GO!)
           segStart = now;
-          if (hitGo) pauseUntil = now + 260;
+          if (hitGo) pauseUntil = now + 340;
           requestAnimationFrame(frame);
         }
       };

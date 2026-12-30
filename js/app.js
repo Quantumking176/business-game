@@ -531,6 +531,8 @@ async function handleEvents(events = [], prevCash = null) {
       await animateDice3D(ev.roll.die1, ev.roll.die2, ev.roll.isDouble);
     } else if (ev.type === 'move') {
       await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to, {
+        stepDir: ev.stepDir ?? null,
+        avoidGo: !!ev.avoidGo,
         onPassGo: () => {
           goAlreadyAnimated = true;
           const goEl = $('board').querySelector('[data-tid="0"]');

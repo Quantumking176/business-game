@@ -1,6 +1,6 @@
 {
-  "version": "4.5.0",
-  "build": 12,
+  "version": "4.5.1",
+  "build": 13,
   "released": "2026-12-30",
-  "notes": "Buttery 60fps gravity-parabola piece hopping (zero layout thrash, anticipation squash/stretch, motion trail), instant live cash counter & flying bill animations mid-hop on GO and simultaneously with rent/tax/card notices (no more waiting for the whole turn!), automatic auction window close the instant bidding ends (with auto-fading winner banner for everyone), and smooth GPU-composited pawn rendering."
+  "notes": "Slightly slower, easier-to-follow piece hopping animations, and Chance/Community Chest 'without passing GO' moves now travel backward from the back side so the pawn never crosses GO."
 }

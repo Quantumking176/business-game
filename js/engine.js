@@ -359,6 +359,8 @@ function applyCard(state, player, card, events) {
     events.push({ type: 'notice', text: `${player.name} got a Jail Free Card!`, tone: 'good' });
   } else if (card.action === 'moveTo') {
     const oldPos = player.pos;
+    const avoidGo = !card.collectGo;
+    const stepDir = avoidGo ? (card.target < oldPos ? -1 : 1) : 1;
     if (card.collectGo && ((card.target < oldPos) || (card.target === 0 && oldPos !== 0))) {
       player.cash += GO_SALARY;
       if (player.cash >= 0) player.lastCreditorId = null;
@@ -366,14 +368,15 @@ function applyCard(state, player, card, events) {
       events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
     }
     player.pos = card.target;
-    events.push({ type: 'move', playerId: player.id, from: oldPos, to: card.target });
+    events.push({ type: 'move', playerId: player.id, from: oldPos, to: card.target, stepDir, avoidGo });
     applyLanding(state, player, card.target, events);
     return;
   } else if (card.action === 'moveBy') {
     const oldPos = player.pos;
     const newPos = (oldPos + card.steps + 40) % 40;
+    const stepDir = card.steps < 0 ? -1 : 1;
     player.pos = newPos;
-    events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos });
+    events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos, stepDir, avoidGo: card.steps < 0 });
     applyLanding(state, player, newPos, events);
     return;
   } else if (card.action === 'collectEach') {
