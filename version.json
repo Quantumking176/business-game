@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "build": 1,
+  "released": "2026-12-30",
+  "notes": "Initial release: 40-tile Indian Business board, 2-7 players, PeerJS online multiplayer, 100% unbiased crypto-RNG dice, Fairness Audit Log, and in-app OTA updater."
+}
