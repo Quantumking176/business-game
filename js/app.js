@@ -28,6 +28,8 @@ import {
 } from './engine.js';
 import {
   SVG_ICONS,
+  MODE_ART,
+  makeHomeHeroSVG,
   makePawnSVG,
   makeCashSVG,
   makeTreeSVG,
@@ -76,6 +78,13 @@ for (let i = 1; i <= 5; i++) {
   $(`tree-${i}`).innerHTML = makeTreeSVG(i - 1);
 }
 $('home-avatar').innerHTML = makeAvatarSVG(0);
+$('home-hero-svg').innerHTML = makeHomeHeroSVG();
+$('btn-home-groups').innerHTML = SVG_ICONS.friendsIcon;
+$('home-gear-icon').innerHTML = SVG_ICONS.gearIcon;
+$('mode-art-cpu').innerHTML = MODE_ART.cpu;
+$('mode-art-local').innerHTML = MODE_ART.local;
+$('mode-art-online').innerHTML = MODE_ART.online;
+$('mode-art-friends').innerHTML = MODE_ART.friends;
 
 // ===== NETWORK (PeerJS up to 7 players) =====
 const net = new NetManager({
@@ -1310,13 +1319,26 @@ $('home-profile-chip').onclick = () => {
   };
 };
 
-$('btn-home-sound').textContent = sfx.muted ? '🔇' : '🔊';
-$('btn-home-sound').onclick = () => {
-  sfx.setMuted(!sfx.muted);
-  $('btn-home-sound').textContent = sfx.muted ? '🔇' : '🔊';
-};
-$('btn-home-fair').onclick = showFairnessModal;
-$('btn-home-update').onclick = showUpdateModal;
+function showSettingsModal() {
+  openModal(`
+    <div class="modal-title" style="background:#1565c0">⚙️ Settings</div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="big-btn green" id="st-update">🔄 Check & Update App (No APK)</button>
+      <button class="big-btn blue" id="st-fair">📋 Recent Events Log</button>
+      <button class="big-btn orange" id="st-sound">${sfx.muted ? '🔇 Sound: OFF' : '🔊 Sound: ON'}</button>
+      <button class="big-btn blue" id="st-name">✏️ Edit Profile Name</button>
+    </div>
+    <button class="modal-close" id="m-close">CLOSE</button>
+  `, '#1565c0', 'cream');
+  $('st-update').onclick = () => showUpdateModal();
+  $('st-fair').onclick = () => showFairnessModal();
+  $('st-sound').onclick = () => { sfx.setMuted(!sfx.muted); showSettingsModal(); };
+  $('st-name').onclick = () => $('home-profile-chip').click();
+  $('m-close').onclick = closeModal;
+}
+
+$('btn-home-groups').onclick = () => { sfx.click(); openOnlineLobby(); };
+$('btn-home-settings').onclick = () => { sfx.click(); showSettingsModal(); };
 $('btn-version-pill').onclick = showUpdateModal;
 
 $('btn-resume-save').onclick = () => {

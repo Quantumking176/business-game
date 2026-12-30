@@ -1,6 +1,6 @@
 {
-  "version": "3.0.0",
-  "build": 5,
+  "version": "3.1.0",
+  "build": 6,
   "released": "2026-12-30",
-  "notes": "Brighter pixel-matched Business UI (exact cqw layout, custom SVG icons, 5 vector tree clusters, 3D beveled action bar & player cards) + complete 60fps animation overhaul: real 3D tumbling dice cubes with bounce physics & shadows, smooth parabolic tile-by-tile SVG pawn hops, 3D flying card-flip draw animation, flying cash bills, rolling money counters, floating +₹/-₹ popups, house/flag drop bursts, and confetti!"
+  "notes": "Replaced all black UI/borders/gaps/dice shadows with crisp bright white & vivid blue, forced light color-scheme (fixes MIUI/HyperOS black WebView & dice inversion), pixel-fixed 3D white dice with vivid red/blue pips, and rebuilt the Home screen to match the exact BUSINESS starting screen (brighter)."
 }

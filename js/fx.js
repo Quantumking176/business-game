@@ -126,48 +126,301 @@ export const SVG_ICONS = {
     <line x1="9" y1="9" x2="31" y2="31" stroke="#c62828" stroke-width="4.5" stroke-linecap="round"/>
     <text x="20" y="23.5" text-anchor="middle" fill="#8e0000" font-size="11" font-weight="900" font-family="Arial">M</text>
   </svg>`,
+  // Crisp pearl-white home icons matching screenshot
+  friendsIcon: `<svg viewBox="0 0 48 36" fill="none" style="width:100%;height:100%;">
+    <circle cx="15" cy="12" r="6" fill="#edf3fa"/>
+    <path d="M4 30c0-6.2 4.9-10 11-10s11 3.8 11 10H4z" fill="#edf3fa"/>
+    <circle cx="31" cy="10" r="7" fill="#ffffff"/>
+    <path d="M18 32c0-7.2 5.8-12 13-12s13 4.8 13 12H18z" fill="#ffffff"/>
+  </svg>`,
+
+  gearIcon: `<svg viewBox="0 0 44 44" fill="none" style="width:100%;height:100%;">
+    <path d="M18.6 3h6.8l1 5.4a14 14 0 0 1 3.8 1.6l4.7-3.1 4.8 4.8-3.1 4.7a14 14 0 0 1 1.6 3.8l5.4 1v6.8l-5.4 1a14 14 0 0 1-1.6 3.8l3.1 4.7-4.8 4.8-4.7-3.1a14 14 0 0 1-3.8 1.6l-1 5.4h-6.8l-1-5.4a14 14 0 0 1-3.8-1.6l-4.7 3.1-4.8-4.8 3.1-4.7a14 14 0 0 1-1.6-3.8L.4 25.4v-6.8l5.4-1a14 14 0 0 1 1.6-3.8L4.3 9.1l4.8-4.8 4.7 3.1a14 14 0 0 1 3.8-1.6l1-5.4z" fill="#f3f7fc" transform="translate(0,0) scale(0.95) translate(1,1)"/>
+    <circle cx="22" cy="22" r="7.2" fill="#1d77ce"/>
+  </svg>`,
 };
 
-// Glossy 3D chess-style pawn icon in any player color
+// Isometric 3D BUSINESS Hero Illustration matching the exact starting screen (brighter!)
+export function makeHomeHeroSVG() {
+  return `<svg viewBox="0 0 420 295" fill="none" style="width:100%;height:auto;display:block;overflow:visible;">
+    <defs>
+      <linearGradient id="titleFill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#f7f9ff"/>
+        <stop offset="100%" stop-color="#cfd8ff"/>
+      </linearGradient>
+      <linearGradient id="lawnGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#84e822"/>
+        <stop offset="100%" stop-color="#48b308"/>
+      </linearGradient>
+      <linearGradient id="bldgFront" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffa726"/>
+        <stop offset="100%" stop-color="#ef6c00"/>
+      </linearGradient>
+      <linearGradient id="bldgSide" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#f57c00"/>
+        <stop offset="100%" stop-color="#c44500"/>
+      </linearGradient>
+      <linearGradient id="deckRed" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ff6b2b"/>
+        <stop offset="100%" stop-color="#d81f1f"/>
+      </linearGradient>
+      <linearGradient id="dieGoldTop" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fff176"/>
+        <stop offset="100%" stop-color="#ffd54f"/>
+      </linearGradient>
+      <linearGradient id="dieGoldSide" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffca28"/>
+        <stop offset="100%" stop-color="#f59e00"/>
+      </linearGradient>
+      <filter id="heroShadow" x="-15%" y="-15%" width="130%" height="140%">
+        <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0b4685" flood-opacity="0.45"/>
+      </filter>
+    </defs>
+
+    <!-- Arched chunky BUSINESS logo -->
+    <g filter="url(#heroShadow)">
+      <path id="bizArc" d="M 38 78 Q 210 46 382 78" fill="none"/>
+      <text font-family="'Arial Black','Roboto Black',Impact,sans-serif" font-size="68" font-weight="900" letter-spacing="1.5" text-anchor="middle" stroke="#5b18b8" stroke-width="14" stroke-linejoin="round" fill="#5b18b8">
+        <textPath href="#bizArc" startOffset="50%">BUSINESS</textPath>
+      </text>
+      <text font-family="'Arial Black','Roboto Black',Impact,sans-serif" font-size="68" font-weight="900" letter-spacing="1.5" text-anchor="middle" stroke="#7d2be8" stroke-width="6" stroke-linejoin="round" fill="url(#titleFill)" transform="translate(0,-5)">
+        <textPath href="#bizArc" startOffset="50%">BUSINESS</textPath>
+      </text>
+      <text font-family="'Arial Black','Roboto Black',Impact,sans-serif" font-size="68" font-weight="900" letter-spacing="1.5" text-anchor="middle" fill="url(#titleFill)" transform="translate(0,-5)">
+        <textPath href="#bizArc" startOffset="50%">BUSINESS</textPath>
+      </text>
+    </g>
+
+    <!-- Isometric mini-board -->
+    <g filter="url(#heroShadow)" transform="translate(0,12)">
+      <!-- Thick white base edge -->
+      <polygon points="210,276 28,176 210,82 392,176" fill="#cdd9e8"/>
+      <polygon points="210,268 28,168 210,76 392,168" fill="#f7f9fc" stroke="#ffffff" stroke-width="2"/>
+
+      <!-- Outer white tile divider lines -->
+      <g stroke="#b7c8db" stroke-width="1.5">
+        <line x1="73" y1="145" x2="112" y2="124"/>
+        <line x1="118" y1="122" x2="158" y2="101"/>
+        <line x1="258" y1="100" x2="298" y2="121"/>
+        <line x1="305" y1="124" x2="345" y2="145"/>
+        <line x1="73" y1="192" x2="112" y2="213"/>
+        <line x1="118" y1="216" x2="158" y2="237"/>
+        <line x1="262" y1="237" x2="302" y2="216"/>
+        <line x1="308" y1="213" x2="347" y2="192"/>
+      </g>
+
+      <!-- Subtle property color accent strips near GO -->
+      <polygon points="168,236 188,225 198,231 178,242" fill="#e91e63"/>
+      <polygon points="252,236 232,225 222,231 242,242" fill="#00b0ff"/>
+      <polygon points="266,228 246,217 256,211 276,222" fill="#ff9100"/>
+      <polygon points="154,228 174,217 164,211 144,222" fill="#00c853"/>
+
+      <!-- GO Corner -->
+      <text x="210" y="246" text-anchor="middle" fill="#17385f" font-family="Arial Black,sans-serif" font-size="16" font-weight="900">GO</text>
+      <path d="M222 256 L195 256 M202 250 L193 256 L202 262" stroke="#e52424" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- Bright Emerald Center Lawn -->
+      <polygon points="210,224 94,164 210,104 326,164" fill="url(#lawnGrad)" stroke="#ffffff" stroke-width="2"/>
+      <polygon points="210,210 118,164 210,118 302,164" fill="rgba(255,255,255,0.12)"/>
+
+      <!-- Left: Stack of green cash bills -->
+      <g transform="translate(86,168) rotate(-26)">
+        <rect x="0" y="8" width="66" height="34" rx="4" fill="#2fa332" stroke="#ffffff" stroke-width="1.5"/>
+        <rect x="0" y="3" width="66" height="34" rx="4" fill="#4cd137" stroke="#ffffff" stroke-width="1.5"/>
+        <rect x="4" y="6" width="58" height="28" rx="3" fill="#7be843"/>
+        <rect x="10" y="11" width="46" height="18" rx="2" fill="#48b824"/>
+        <ellipse cx="33" cy="20" rx="8" ry="6.5" fill="#b9f88d"/>
+        <text x="33" y="24" text-anchor="middle" fill="#1c7a10" font-size="12" font-weight="900">₹</text>
+      </g>
+
+      <!-- Right: Slanted red-orange ? Chance card stack -->
+      <g transform="translate(274,142) rotate(28)">
+        <rect x="0" y="12" width="64" height="80" rx="6" fill="#dce5f0" stroke="#ffffff" stroke-width="1.5"/>
+        <rect x="0" y="7" width="64" height="80" rx="6" fill="#eef3f8" stroke="#ffffff" stroke-width="1.5"/>
+        <rect x="2" y="2" width="60" height="76" rx="6" fill="#ffffff"/>
+        <rect x="6" y="6" width="52" height="68" rx="4" fill="url(#deckRed)"/>
+        <text x="32" y="54" text-anchor="middle" fill="#fff59d" font-family="Arial Black,sans-serif" font-size="40" font-weight="900" transform="rotate(-12 32 42)">?</text>
+      </g>
+
+      <!-- Skyscraper 1 (Back-Left tall orange) -->
+      <g transform="translate(166,78)">
+        <polygon points="0,12 24,0 44,10 20,22" fill="#ffd54f"/>
+        <polygon points="0,12 20,22 20,76 0,66" fill="url(#bldgSide)"/>
+        <polygon points="20,22 44,10 44,64 20,76" fill="url(#bldgFront)"/>
+        <g fill="#7a2600" opacity="0.82">
+          <rect x="5" y="20" width="5" height="7"/><rect x="12" y="24" width="5" height="7"/>
+          <rect x="5" y="33" width="5" height="7"/><rect x="12" y="37" width="5" height="7"/>
+          <rect x="5" y="46" width="5" height="7"/><rect x="12" y="50" width="5" height="7"/>
+          <rect x="25" y="25" width="5" height="7"/><rect x="34" y="21" width="5" height="7"/>
+          <rect x="25" y="38" width="5" height="7"/><rect x="34" y="34" width="5" height="7"/>
+          <rect x="25" y="51" width="5" height="7"/><rect x="34" y="47" width="5" height="7"/>
+        </g>
+      </g>
+
+      <!-- Skyscraper 2 (Right tall orange) -->
+      <g transform="translate(202,94)">
+        <polygon points="0,12 24,0 44,10 20,22" fill="#ffe082"/>
+        <polygon points="0,12 20,22 20,76 0,66" fill="url(#bldgSide)"/>
+        <polygon points="20,22 44,10 44,64 20,76" fill="url(#bldgFront)"/>
+        <g fill="#7a2600" opacity="0.82">
+          <rect x="5" y="21" width="5" height="7"/><rect x="12" y="25" width="5" height="7"/>
+          <rect x="5" y="34" width="5" height="7"/><rect x="12" y="38" width="5" height="7"/>
+          <rect x="5" y="47" width="5" height="7"/><rect x="12" y="51" width="5" height="7"/>
+          <rect x="25" y="26" width="5" height="7"/><rect x="34" y="21" width="5" height="7"/>
+          <rect x="25" y="39" width="5" height="7"/><rect x="34" y="34" width="5" height="7"/>
+          <rect x="25" y="52" width="5" height="7"/><rect x="34" y="47" width="5" height="7"/>
+        </g>
+      </g>
+
+      <!-- Cute Cream House with Blue Roof -->
+      <g transform="translate(154,132)">
+        <polygon points="0,20 22,29 22,52 0,42" fill="#ffe082"/>
+        <polygon points="22,29 44,18 44,41 22,52" fill="#fff5cc"/>
+        <polygon points="-4,21 20,4 28,8 22,30" fill="#1e88e5"/>
+        <polygon points="20,4 48,17 22,30" fill="#42a5f5"/>
+        <rect x="8" y="33" width="6" height="12" fill="#1565c0" transform="skewY(22)"/>
+        <rect x="29" y="32" width="7" height="7" fill="#64b5f6" transform="skewY(-24)"/>
+      </g>
+
+      <!-- Big Golden-Yellow 3D Die -->
+      <g transform="translate(181,168)">
+        <polygon points="28,0 56,14 28,28 0,14" fill="url(#dieGoldTop)" stroke="#fff59d" stroke-width="1"/>
+        <polygon points="0,14 28,28 28,60 0,46" fill="url(#dieGoldSide)"/>
+        <polygon points="28,28 56,14 56,46 28,60" fill="#f9a825"/>
+        <!-- Top pips (3) -->
+        <circle cx="28" cy="14" r="3.4" fill="#5d3200"/>
+        <circle cx="17" cy="14" r="3.1" fill="#5d3200"/>
+        <circle cx="39" cy="14" r="3.1" fill="#5d3200"/>
+        <!-- Left pips (5) -->
+        <circle cx="7" cy="24" r="2.8" fill="#4a2800"/>
+        <circle cx="21" cy="31" r="2.8" fill="#4a2800"/>
+        <circle cx="14" cy="36" r="2.8" fill="#4a2800"/>
+        <circle cx="7" cy="40" r="2.8" fill="#4a2800"/>
+        <circle cx="21" cy="47" r="2.8" fill="#4a2800"/>
+        <!-- Right pips (4) -->
+        <circle cx="36" cy="31" r="2.8" fill="#4a2800"/>
+        <circle cx="49" cy="24" r="2.8" fill="#4a2800"/>
+        <circle cx="36" cy="47" r="2.8" fill="#4a2800"/>
+        <circle cx="49" cy="40" r="2.8" fill="#4a2800"/>
+      </g>
+    </g>
+  </svg>`;
+}
+
+// 4 Exact Home Mode Card Illustrations matching screenshot (brighter!)
+export const MODE_ART = {
+  cpu: `<svg viewBox="0 0 120 76" fill="none" style="width:100%;height:100%;overflow:visible;">
+    <!-- 3D magenta cube -->
+    <g transform="translate(32,4)">
+      <path d="M12 6 Q28 0 46 6 Q54 10 54 24 Q54 44 46 54 Q28 62 12 56 Q4 50 4 32 Q4 12 12 6z" fill="#c218d6" stroke="#f48fb1" stroke-width="2"/>
+      <rect x="13" y="18" width="32" height="24" rx="4" fill="#9c14b5" stroke="#ea80fc" stroke-width="2"/>
+      <rect x="18" y="23" width="22" height="14" rx="2" fill="#e040fb"/>
+      <path d="M22 44h14M26 42v2M32 42v2" stroke="#f3e5f5" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+    <!-- Left floating purple badge -->
+    <circle cx="16" cy="46" r="17" fill="#d52ee8" stroke="#f8bbd0" stroke-width="2"/>
+    <rect x="7" y="38" width="18" height="12" rx="2" stroke="#fff" stroke-width="2" fill="none"/>
+    <path d="M11 54h10" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <!-- Right floating purple badge -->
+    <circle cx="102" cy="52" r="13" fill="#ba1cd1" stroke="#f8bbd0" stroke-width="2"/>
+    <rect x="95" y="46" width="14" height="9" rx="1.5" stroke="#fff" stroke-width="1.8" fill="none"/>
+    <path d="M98 58h8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`,
+
+  local: `<svg viewBox="0 0 120 76" fill="none" style="width:100%;height:100%;overflow:visible;">
+    <!-- 3D lime-green cube -->
+    <g transform="translate(32,4)">
+      <path d="M12 6 Q28 0 46 6 Q54 10 54 24 Q54 44 46 54 Q28 62 12 56 Q4 50 4 32 Q4 12 12 6z" fill="#63d610" stroke="#b9f6ca" stroke-width="2"/>
+      <!-- Passing hands icon -->
+      <path d="M15 24c4-6 12-5 14 2l3 9-7 3-4-7-6 1z" fill="#1b7f0a"/>
+      <path d="M43 39c-4 6-12 5-14-2l-3-9 7-3 4 7 6-1z" fill="#239612"/>
+    </g>
+    <!-- Left green circle -->
+    <circle cx="16" cy="50" r="16" fill="#27c218" stroke="#b9f6ca" stroke-width="2"/>
+    <path d="M11 45c2 8 6 12 12 12" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <!-- Right phone badge -->
+    <circle cx="102" cy="48" r="16" fill="#23bf12" stroke="#b9f6ca" stroke-width="2"/>
+    <rect x="94" y="36" width="16" height="24" rx="3" stroke="#fff" stroke-width="2.2" fill="#138c09"/>
+    <path d="M99 48h6M101 45l-3 3 3 3" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`,
+
+  online: `<svg viewBox="0 0 120 76" fill="none" style="width:100%;height:100%;overflow:visible;">
+    <!-- Glowing translucent sky-blue 3D cube -->
+    <g transform="translate(32,4)">
+      <path d="M12 6 Q28 0 46 6 Q54 10 54 24 Q54 44 46 54 Q28 62 12 56 Q4 50 4 32 Q4 12 12 6z" fill="#4fc3f7" stroke="#b3e5fc" stroke-width="2.4" opacity="0.92"/>
+      <circle cx="29" cy="31" r="15" stroke="#0277bd" stroke-width="2.2" fill="rgba(255,255,255,0.22)"/>
+      <ellipse cx="29" cy="31" rx="7" ry="15" stroke="#0277bd" stroke-width="1.8" fill="none"/>
+      <line x1="14" y1="31" x2="44" y2="31" stroke="#0277bd" stroke-width="1.8"/>
+    </g>
+    <!-- Left blue user bubble -->
+    <circle cx="16" cy="50" r="14" fill="#1976d2" stroke="#fff" stroke-width="2"/>
+    <rect x="9" y="42" width="14" height="12" rx="2" fill="#fff"/>
+    <circle cx="16" cy="46.5" r="2.5" fill="#1976d2"/>
+    <path d="M12 52c1-2.5 7-2.5 8 0" fill="#1976d2"/>
+    <!-- Right dashed blue double-user badge -->
+    <circle cx="101" cy="46" r="19" stroke="#fff" stroke-width="2" stroke-dasharray="5 3" fill="#1e88e5"/>
+    <rect x="89" y="38" width="12" height="11" rx="2" fill="#fff"/>
+    <rect x="102" y="42" width="11" height="10" rx="2" fill="#fff"/>
+    <circle cx="95" cy="42.5" r="2" fill="#1565c0"/>
+    <circle cx="107.5" cy="46" r="1.8" fill="#1565c0"/>
+  </svg>`,
+
+  friends: `<svg viewBox="0 0 120 76" fill="none" style="width:100%;height:100%;overflow:visible;">
+    <!-- Sunny golden-yellow 3D cube -->
+    <g transform="translate(32,4)">
+      <path d="M12 6 Q28 0 46 6 Q54 10 54 24 Q54 44 46 54 Q28 62 12 56 Q4 50 4 32 Q4 12 12 6z" fill="#ffca28" stroke="#fff59d" stroke-width="2.2"/>
+      <circle cx="29" cy="24" r="8" fill="#d99400"/>
+      <path d="M15 47c2-9 26-9 28 0" fill="#d99400"/>
+    </g>
+    <!-- Left red heart-user circle -->
+    <circle cx="15" cy="50" r="15" fill="#f0263f" stroke="#ffcdd2" stroke-width="2"/>
+    <path d="M15 58l-6.5-6a4.3 4.3 0 0 1 6-6.2l.5.5.5-.5a4.3 4.3 0 0 1 6 6.2L15 58z" fill="#fff"/>
+    <circle cx="15" cy="48.5" r="2" fill="#e53935"/>
+    <!-- Right red heart-user circle -->
+    <circle cx="103" cy="44" r="16" fill="#f0263f" stroke="#ffcdd2" stroke-width="2"/>
+    <path d="M103 52l-6.8-6.2a4.5 4.5 0 0 1 6.3-6.5l.5.5.5-.5a4.5 4.5 0 0 1 6.3 6.5L103 52z" fill="#fff"/>
+    <circle cx="103" cy="42.5" r="2.2" fill="#e53935"/>
+  </svg>`,
+};
+
+// Glossy 3D chess-style pawn icon — bright white rim, zero black!
 export function makePawnSVG(color = '#e53935', cls = 'pawn-ico') {
   const id = 'pg_' + color.replace('#', '');
   return `<svg viewBox="0 0 28 38" class="${cls}" fill="none">
     <defs>
-      <radialGradient id="${id}" cx="36%" cy="30%" r="72%">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
-        <stop offset="28%" stop-color="${color}"/>
-        <stop offset="100%" stop-color="#111111" stop-opacity="0.62"/>
+      <radialGradient id="${id}" cx="36%" cy="28%" r="74%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+        <stop offset="35%" stop-color="${color}"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0.92"/>
       </radialGradient>
     </defs>
-    <ellipse cx="14" cy="34.5" rx="10.5" ry="2.8" fill="rgba(0,0,0,0.38)"/>
-    <path d="M4.5 31.5c0-4.2 3.2-7 6-11.2l-.7-4.3h8.4l-.7 4.3c2.8 4.2 6 7 6 11.2 0 2.5-4.3 3.5-9.5 3.5s-9.5-1-9.5-3.5z" fill="${color}" stroke="#1a1f24" stroke-width="1.6"/>
-    <path d="M4.5 31.5c0-4.2 3.2-7 6-11.2l-.7-4.3h8.4l-.7 4.3c2.8 4.2 6 7 6 11.2 0 2.5-4.3 3.5-9.5 3.5s-9.5-1-9.5-3.5z" fill="url(#${id})"/>
-    <ellipse cx="14" cy="16.2" rx="6.2" ry="2.1" fill="${color}" stroke="#1a1f24" stroke-width="1.3"/>
-    <circle cx="14" cy="9.2" r="6.8" fill="${color}" stroke="#1a1f24" stroke-width="1.6"/>
-    <circle cx="14" cy="9.2" r="6.8" fill="url(#${id})"/>
-    <ellipse cx="11.2" cy="6.6" rx="2.1" ry="1.3" transform="rotate(-25 11.2 6.6)" fill="rgba(255,255,255,0.75)"/>
+    <ellipse cx="14" cy="34.5" rx="10.2" ry="2.6" fill="rgba(20,75,140,0.28)"/>
+    <path d="M4.5 31.5c0-4.2 3.2-7 6-11.2l-.7-4.3h8.4l-.7 4.3c2.8 4.2 6 7 6 11.2 0 2.5-4.3 3.5-9.5 3.5s-9.5-1-9.5-3.5z" fill="url(#${id})" stroke="#ffffff" stroke-width="1.8"/>
+    <ellipse cx="14" cy="16.2" rx="6.2" ry="2.1" fill="${color}" stroke="#ffffff" stroke-width="1.4"/>
+    <circle cx="14" cy="9.2" r="6.8" fill="url(#${id})" stroke="#ffffff" stroke-width="1.8"/>
+    <ellipse cx="11.2" cy="6.6" rx="2.2" ry="1.3" transform="rotate(-25 11.2 6.6)" fill="rgba(255,255,255,0.88)"/>
   </svg>`;
 }
 
-// Crisp stacked green cash bundle icon
+// Crisp bright stacked green cash bundle icon (zero black!)
 export function makeCashSVG(cls = 'cash-ico') {
   return `<svg viewBox="0 0 42 26" class="${cls}" fill="none">
-    <rect x="2" y="7" width="38" height="17" rx="2" fill="#2e7d32" stroke="#123d15" stroke-width="1.6"/>
-    <rect x="2" y="4" width="38" height="16" rx="2" fill="#43a047" stroke="#123d15" stroke-width="1.6"/>
-    <rect x="4" y="2" width="34" height="15" rx="1.8" fill="#7be34b" stroke="#1b5e20" stroke-width="1.4"/>
-    <rect x="7" y="4.5" width="28" height="10" rx="1" fill="#52c428" stroke="#2e7d32" stroke-width="1"/>
-    <ellipse cx="21" cy="9.5" rx="4.2" ry="3.8" fill="#b9f687" stroke="#2e7d32" stroke-width="1"/>
-    <text x="21" y="12.2" text-anchor="middle" fill="#1b5e20" font-size="7.5" font-weight="900" font-family="Arial">₹</text>
-    <rect x="17.5" y="2" width="7" height="22" fill="#ffca28" fill-opacity="0.88" stroke="#8d6e00" stroke-width="0.9"/>
+    <rect x="2" y="7" width="38" height="17" rx="2.5" fill="#2ea836" stroke="#ffffff" stroke-width="1.3"/>
+    <rect x="2" y="4" width="38" height="16" rx="2.5" fill="#46cc40" stroke="#ffffff" stroke-width="1.3"/>
+    <rect x="4" y="2" width="34" height="15" rx="2" fill="#82ee4d" stroke="#2e8b22" stroke-width="1.2"/>
+    <rect x="7" y="4.5" width="28" height="10" rx="1" fill="#52cf28"/>
+    <ellipse cx="21" cy="9.5" rx="4.4" ry="3.8" fill="#d0ff9e"/>
+    <text x="21" y="12.2" text-anchor="middle" fill="#177a0e" font-size="7.5" font-weight="900" font-family="Arial">₹</text>
+    <rect x="17.5" y="2" width="7" height="22" fill="#ffda36" fill-opacity="0.92" stroke="#d89200" stroke-width="0.9"/>
   </svg>`;
 }
 
 // Multi-canopy 3D SVG tree cluster matching center lawn art
 export function makeTreeSVG(variant = 0) {
   const palettes = [
-    ['#a6f235', '#58b80a', '#266905'],
-    ['#98ea2c', '#4ea808', '#215d04'],
-    ['#b4f742', '#62bf0d', '#2b7007'],
+    ['#b4ff42', '#64cb0e', '#328208'],
+    ['#a5f738', '#59be0b', '#2b7306'],
+    ['#c0ff52', '#6fd412', '#388e0a'],
   ];
   const [hi, mid, lo] = palettes[variant % palettes.length];
   const id = `tr_${variant}`;
@@ -177,11 +430,11 @@ export function makeTreeSVG(variant = 0) {
         <stop offset="0%" stop-color="${hi}"/><stop offset="55%" stop-color="${mid}"/><stop offset="100%" stop-color="${lo}"/>
       </radialGradient>
     </defs>
-    <ellipse cx="35" cy="40" rx="22" ry="13" fill="rgba(16,46,0,0.42)"/>
+    <ellipse cx="35" cy="40" rx="22" ry="13" fill="rgba(32,102,4,0.26)"/>
     <circle cx="21" cy="30" r="13.5" fill="url(#${id}_a)"/>
     <circle cx="42" cy="31" r="12.5" fill="url(#${id}_a)"/>
     <circle cx="31" cy="21" r="15" fill="url(#${id}_a)"/>
-    <circle cx="26" cy="17" r="4.8" fill="rgba(225,255,155,0.45)"/>
+    <circle cx="26" cy="17" r="4.8" fill="rgba(235,255,180,0.55)"/>
   </svg>`;
 }
 

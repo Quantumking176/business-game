@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b63a3" />
+  <meta name="color-scheme" content="light only" />
+  <meta name="supported-color-schemes" content="light only" />
+  <meta name="theme-color" content="#1a76cc" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -12,66 +14,73 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- HOME SCREEN -->
+  <!-- HOME SCREEN (Matches exact starting screen screenshot, slightly brighter) -->
   <section id="screen-home" class="screen active">
     <div class="phone home-phone">
-      <div class="home-topbar">
+      <div class="hero-wrap" id="home-hero-svg"></div>
+
+      <div class="home-midbar">
         <div class="profile-chip" id="home-profile-chip" title="Edit name">
           <span class="avatar-circle" id="home-avatar"></span>
-          <span id="home-player-name">Player 1</span>
+          <span class="profile-name" id="home-player-name">Shubh</span>
         </div>
         <div class="home-icons">
-          <button class="icon-btn" id="btn-home-fair" title="Recent Events">📋</button>
-          <button class="icon-btn" id="btn-home-update" title="Update App">
-            🔄
+          <button class="home-plain-btn" id="btn-home-groups" title="Online Friends"></button>
+          <button class="home-plain-btn" id="btn-home-settings" title="Settings & Updates">
+            <span id="home-gear-icon"></span>
             <span class="update-dot hidden" id="home-update-dot"></span>
           </button>
-          <button class="icon-btn" id="btn-home-sound" title="Sound">🔊</button>
         </div>
       </div>
 
-      <div class="logo-wrap">
-        <div class="logo-title">BUSINESS</div>
-        <div class="logo-board" aria-hidden="true">
-          <div class="lb-plane">
-            <div class="lb-inner">
-              <span class="lb-die-mini"></span>
-              <span class="lb-house-mini"></span>
-              <span class="lb-card-mini">?</span>
+      <div class="home-modes-wrap">
+        <div class="mode-grid">
+          <button class="mode-card mc-cpu" id="btn-mode-cpu">
+            <div class="mc-top">
+              <div class="mc-art" id="mode-art-cpu"></div>
             </div>
-            <div class="lb-go">GO</div>
-          </div>
+            <div class="mc-apron">
+              <div class="mc-pill">V/S</div>
+              <div class="mc-bar">COMPUTER</div>
+            </div>
+          </button>
+
+          <button class="mode-card mc-local" id="btn-mode-local">
+            <div class="mc-top">
+              <div class="mc-art" id="mode-art-local"></div>
+            </div>
+            <div class="mc-apron">
+              <div class="mc-pill">PASS</div>
+              <div class="mc-bar">DEVICE</div>
+            </div>
+          </button>
+
+          <button class="mode-card mc-online" id="btn-mode-online">
+            <div class="mc-top">
+              <div class="mc-art" id="mode-art-online"></div>
+            </div>
+            <div class="mc-apron">
+              <div class="mc-pill">ONLINE</div>
+              <div class="mc-bar">MULTIPLAYER</div>
+            </div>
+          </button>
+
+          <button class="mode-card mc-friends" id="btn-mode-friends">
+            <div class="mc-top">
+              <div class="mc-art" id="mode-art-friends"></div>
+            </div>
+            <div class="mc-apron">
+              <div class="mc-pill">PLAY WITH</div>
+              <div class="mc-bar">FRIENDS</div>
+            </div>
+          </button>
         </div>
-      </div>
-
-      <button class="resume-pill hidden" id="btn-resume-save">▶ RESUME SAVED GAME</button>
-
-      <div class="mode-grid">
-        <button class="mode-card purple" id="btn-mode-cpu">
-          <div class="mode-icon">🤖</div>
-          <div class="mode-sub">V/S</div>
-          <div class="mode-label">COMPUTER</div>
-        </button>
-        <button class="mode-card green" id="btn-mode-local">
-          <div class="mode-icon">📱</div>
-          <div class="mode-sub">PASS</div>
-          <div class="mode-label">DEVICE</div>
-        </button>
-        <button class="mode-card blue" id="btn-mode-online">
-          <div class="mode-icon">🌐</div>
-          <div class="mode-sub">ONLINE</div>
-          <div class="mode-label">MULTIPLAYER</div>
-        </button>
-        <button class="mode-card orange" id="btn-mode-friends">
-          <div class="mode-icon">👥</div>
-          <div class="mode-sub">PLAY WITH</div>
-          <div class="mode-label">FRIENDS</div>
-        </button>
       </div>
 
       <div class="home-footer">
+        <button class="resume-pill hidden" id="btn-resume-save">▶ RESUME SAVED GAME</button>
         <button class="version-pill" id="btn-version-pill">
-          <span id="version-label">v3.0.0</span> · Tap to Check Updates
+          <span id="version-label">v3.1.0</span> · Tap to Check Updates
         </button>
       </div>
     </div>
@@ -135,7 +144,7 @@
     </div>
   </section>
 
-  <!-- GAME SCREEN (Exact cqw phone frame) -->
+  <!-- GAME SCREEN (Bright white/blue — ZERO black!) -->
   <section id="screen-game" class="screen">
     <div class="phone game-phone" id="game-phone">
       <div id="board" class="board">
@@ -159,7 +168,6 @@
             </div>
           </div>
 
-          <!-- 5 exact tree clusters (SVGs injected by js/app.js) -->
           <div class="tree t1" id="tree-1"></div>
           <div class="tree t2" id="tree-2"></div>
           <div class="tree t3" id="tree-3"></div>
@@ -168,7 +176,6 @@
         </div>
 
         <!-- 40 tiles injected by js/app.js -->
-        <!-- Floating 60fps 3D SVG pawn overlay -->
         <div id="pawn-overlay" class="pawn-overlay"></div>
       </div>
 

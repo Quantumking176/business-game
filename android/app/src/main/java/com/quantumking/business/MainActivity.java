@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -30,12 +31,14 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences prefs;
 
     @SuppressLint({"SetJavaScriptEnabled"})
+    @SuppressWarnings("deprecation")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         webView = new WebView(this);
+        webView.setBackgroundColor(0xFF1A76CC);
         setContentView(webView);
 
         WebSettings s = webView.getSettings();
@@ -46,6 +49,13 @@ public class MainActivity extends AppCompatActivity {
         s.setAllowContentAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // Prevent Android / MIUI / HyperOS Force Dark from turning white board & dice black!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            s.setAlgorithmicDarkeningAllowed(false);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            s.setForceDark(WebSettings.FORCE_DARK_OFF);
+        }
 
         webView.addJavascriptInterface(new OtaBridge(), "AndroidOTA");
         webView.setWebChromeClient(new WebChromeClient());
@@ -95,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
         public String getAppVersion() {
             String webVer = prefs.getString(KEY_WEB_VER, "1.0.0");
             int webBuild = prefs.getInt(KEY_WEB_BUILD, 1);
-            return "{\"apkVersion\":\"1.0.0\",\"webVersion\":\"" + webVer + "\",\"webBuild\":" + webBuild + "}";
+            return "{\"apkVersion\":\"3.1.0\",\"webVersion\":\"" + webVer + "\",\"webBuild\":" + webBuild + "}";
         }
 
         @JavascriptInterface
