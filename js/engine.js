@@ -10,7 +10,7 @@ import {
   JAIL_FINE,
   PLAYER_STYLES,
 } from './data.js';
-import { rollFairDice, fairShuffle } from './rng.js';
+import { rollFairDice, fairShuffle, fairInt } from './rng.js';
 
 export function createInitialState(playersConfig, mode = 'local') {
   const players = playersConfig.map((p, idx) => ({
@@ -25,6 +25,7 @@ export function createInitialState(playersConfig, mode = 'local') {
     inJail: false,
     jailTurns: 0,
     jailCards: 0,
+    lastCreditorId: null,
     bankrupt: false,
   }));
 
@@ -197,23 +198,23 @@ function sendToJail(state, player, events = null) {
 }
 
 function chargePlayer(state, player, amount, creditorId, reason) {
-  if (amount <= 0) return;
-  if (player.cash >= amount) {
-    player.cash -= amount;
-    if (creditorId) {
-      const cred = getPlayer(state, creditorId);
-      if (cred) cred.cash += amount;
-    }
-    return true;
+  if (amount <= 0) return true;
+  player.cash -= amount;
+  if (creditorId) {
+    const cred = getPlayer(state, creditorId);
+    if (cred) cred.cash += amount;
   }
-  // Check if player can liquidate enough to survive
-  state.pendingDebt = { playerId: player.id, creditorId, amount, reason };
-  state.phase = 'debt';
-  addLog(state, `${player.name} owes ₹${amount} (${reason}) — sell, mortgage, or declare bankruptcy!`);
-  return false;
+  if (player.cash < 0) {
+    player.lastCreditorId = creditorId || null;
+    addLog(state, `⚠ ${player.name} is negative (₹${player.cash}) after ${reason}! Must reach ₹0+ before next turn.`);
+  }
+  return true;
 }
 
 export function resolveDebtIfPossible(state) {
+  for (const p of state.players) {
+    if (p.cash >= 0) p.lastCreditorId = null;
+  }
   if (!state.pendingDebt) return false;
   const { playerId, creditorId, amount, reason } = state.pendingDebt;
   const player = getPlayer(state, playerId);
@@ -232,19 +233,20 @@ export function resolveDebtIfPossible(state) {
 export function declareBankruptcy(state, playerId) {
   const player = getPlayer(state, playerId);
   if (!player || player.bankrupt) return;
-  const creditorId = state.pendingDebt?.creditorId || null;
+  const creditorId = state.pendingDebt?.creditorId || player.lastCreditorId || null;
   const creditor = creditorId ? getPlayer(state, creditorId) : null;
 
-  if (creditor) {
-    creditor.cash += Math.max(0, player.cash);
+  if (creditor && player.cash > 0) {
+    creditor.cash += player.cash;
   }
   player.cash = 0;
+  player.lastCreditorId = null;
   player.bankrupt = true;
 
   for (const t of TILES) {
     const p = state.properties[t.id];
     if (p && p.owner === playerId) {
-      if (creditor) {
+      if (creditor && !creditor.bankrupt) {
         p.owner = creditor.id;
       } else {
         p.owner = null;
@@ -268,16 +270,22 @@ export function declareBankruptcy(state, playerId) {
   advanceTurn(state, true);
 }
 
-function drawCard(state, deckName) {
+// 100% uniformly random card draw using CSPRNG rejection sampling
+function drawCard(state, deckName, player) {
   const isChance = deckName === 'chance';
-  const deckKey = isChance ? 'chanceDeck' : 'chestDeck';
   const source = isChance ? CHANCE_CARDS : CHEST_CARDS;
-  if (state[deckKey].length === 0) {
-    state[deckKey] = fairShuffle(source.map((c) => c.id));
+  const idx = fairInt(source.length).value;
+  const base = source[idx];
+
+  if (base.action === 'randomCity') {
+    const cityTiles = TILES.filter((t) => t.type === 'property' && t.id !== player.pos);
+    const chosen = cityTiles[fairInt(cityTiles.length).value];
+    const text = base.collectGo
+      ? `Move to ${chosen.name}! (Pass GO: collect ₹${GO_SALARY})`
+      : `Go to ${chosen.name} without passing GO. (Do not collect ₹${GO_SALARY})`;
+    return { ...base, action: 'moveTo', target: chosen.id, text };
   }
-  const cid = state[deckKey].shift();
-  state[deckKey].push(cid);
-  return source.find((c) => c.id === cid);
+  return { ...base };
 }
 
 function applyLanding(state, player, tileId, events, opts = {}) {
@@ -289,15 +297,17 @@ function applyLanding(state, player, tileId, events, opts = {}) {
   } else if (tile.type === 'jail') {
     addLog(state, `${player.name} is just visiting Jail.`);
   } else if (tile.type === 'gotojail') {
+    events.push({ type: 'notice', text: `${player.name} sent to JAIL!`, tone: 'bad' });
     events.push({ type: 'jail', playerId: player.id });
     sendToJail(state, player, events);
     return;
   } else if (tile.type === 'tax') {
+    events.push({ type: 'notice', text: `${tile.name}: -₹${tile.amount}`, tone: 'bad' });
     events.push({ type: 'pay', playerId: player.id, amount: tile.amount, reason: 'tax' });
     addLog(state, `${player.name} pays ${tile.name}: ₹${tile.amount}.`);
-    if (chargePlayer(state, player, tile.amount, null, tile.name) === false) return;
+    chargePlayer(state, player, tile.amount, null, tile.name);
   } else if (tile.type === 'chance' || tile.type === 'chest') {
-    const card = drawCard(state, tile.type);
+    const card = drawCard(state, tile.type, player);
     events.push({ type: 'card', deck: tile.type, text: card.text });
     state.pendingCard = { deck: tile.type, text: card.text, playerId: player.id };
     addLog(state, `${player.name} drew ${tile.type === 'chance' ? 'Chance' : 'Community Chest'}: "${card.text}"`);
@@ -311,13 +321,15 @@ function applyLanding(state, player, tileId, events, opts = {}) {
       return;
     } else if (prop.owner !== player.id) {
       if (prop.mortgaged) {
+        events.push({ type: 'notice', text: `${tile.name} is mortgaged — no rent!`, tone: 'info' });
         addLog(state, `${tile.name} is mortgaged — no rent due.`);
       } else {
         const owner = getPlayer(state, prop.owner);
         const rent = calcRent(state, tileId, state.lastDice?.total || 0, !!opts.doubleStation);
+        events.push({ type: 'notice', text: `${player.name} pays ₹${rent} rent to ${owner.name} (${tile.name})`, tone: 'bad' });
         events.push({ type: 'pay', playerId: player.id, to: owner.id, amount: rent, tileId });
         addLog(state, `${player.name} pays ₹${rent} rent to ${owner.name} for ${tile.name}.`);
-        if (chargePlayer(state, player, rent, owner.id, `Rent for ${tile.name}`) === false) return;
+        chargePlayer(state, player, rent, owner.id, `Rent for ${tile.name}`);
       }
     }
   }
@@ -328,10 +340,13 @@ function applyCard(state, player, card, events) {
   if (card.action === 'cash') {
     if (card.amount >= 0) {
       player.cash += card.amount;
+      if (player.cash >= 0) player.lastCreditorId = null;
+      events.push({ type: 'notice', text: `${player.name} received +₹${card.amount}!`, tone: 'good' });
       events.push({ type: 'cash', playerId: player.id, amount: card.amount });
     } else {
+      events.push({ type: 'notice', text: `${player.name} paid -₹${-card.amount}`, tone: 'bad' });
       events.push({ type: 'pay', playerId: player.id, amount: -card.amount });
-      if (chargePlayer(state, player, -card.amount, null, card.text) === false) return;
+      chargePlayer(state, player, -card.amount, null, card.text);
     }
   } else if (card.action === 'jail') {
     events.push({ type: 'jail', playerId: player.id });
@@ -339,10 +354,12 @@ function applyCard(state, player, card, events) {
     return;
   } else if (card.action === 'jailCard') {
     player.jailCards += 1;
+    events.push({ type: 'notice', text: `${player.name} got a Jail Free Card!`, tone: 'good' });
   } else if (card.action === 'moveTo') {
     const oldPos = player.pos;
-    if ((card.collectGo && card.target < oldPos) || (card.target === 0 && oldPos !== 0)) {
+    if (card.collectGo && ((card.target < oldPos) || (card.target === 0 && oldPos !== 0))) {
       player.cash += GO_SALARY;
+      if (player.cash >= 0) player.lastCreditorId = null;
       addLog(state, `${player.name} passed GO and collected ₹${GO_SALARY}.`);
       events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
     }
@@ -357,62 +374,16 @@ function applyCard(state, player, card, events) {
     events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos });
     applyLanding(state, player, newPos, events);
     return;
-  } else if (card.action === 'nearestStation') {
-    const oldPos = player.pos;
-    const target = STATION_TILES.find((s) => s > oldPos) ?? STATION_TILES[0];
-    if (target < oldPos) {
-      player.cash += GO_SALARY;
-      events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
-    }
-    player.pos = target;
-    events.push({ type: 'move', playerId: player.id, from: oldPos, to: target });
-    applyLanding(state, player, target, events, { doubleStation: true });
-    return;
-  } else if (card.action === 'nearestUtility') {
-    const oldPos = player.pos;
-    const target = UTILITY_TILES.find((u) => u > oldPos) ?? UTILITY_TILES[0];
-    if (target < oldPos) {
-      player.cash += GO_SALARY;
-      events.push({ type: 'passGo', playerId: player.id, amount: GO_SALARY });
-    }
-    player.pos = target;
-    events.push({ type: 'move', playerId: player.id, from: oldPos, to: target });
-    applyLanding(state, player, target, events);
-    return;
-  } else if (card.action === 'repairs') {
-    let cost = 0;
-    for (const t of TILES) {
-      const p = state.properties[t.id];
-      if (!p || p.owner !== player.id) continue;
-      if (p.houses === 5) cost += card.hotel;
-      else cost += p.houses * card.house;
-    }
-    if (cost > 0) {
-      events.push({ type: 'pay', playerId: player.id, amount: cost });
-      if (chargePlayer(state, player, cost, null, 'Property repairs') === false) return;
-    }
   } else if (card.action === 'collectEach') {
     let total = 0;
     for (const other of state.players) {
       if (other.id === player.id || other.bankrupt) continue;
-      const take = Math.min(other.cash, card.amount);
-      other.cash -= take;
-      total += take;
-      if (take > 0) events.push({ type: 'pay', playerId: other.id, to: player.id, amount: take });
+      chargePlayer(state, other, card.amount, player.id, card.text);
+      total += card.amount;
+      events.push({ type: 'pay', playerId: other.id, to: player.id, amount: card.amount });
     }
-    player.cash += total;
-  } else if (card.action === 'payEach') {
-    const others = state.players.filter((o) => o.id !== player.id && !o.bankrupt);
-    const total = others.length * card.amount;
-    if (player.cash >= total) {
-      player.cash -= total;
-      for (const o of others) {
-        o.cash += card.amount;
-        events.push({ type: 'pay', playerId: player.id, to: o.id, amount: card.amount });
-      }
-    } else {
-      if (chargePlayer(state, player, total, null, 'Chairman payment') === false) return;
-    }
+    if (player.cash >= 0) player.lastCreditorId = null;
+    events.push({ type: 'notice', text: `${player.name} collected ₹${total} total!`, tone: 'good' });
   }
 
   state.phase = state.lastDice?.isDouble && !player.inJail ? 'roll' : 'end';
@@ -423,6 +394,7 @@ export function performRoll(state) {
   if (state.phase !== 'roll') return events;
   const player = currentPlayer(state);
   if (!player || player.bankrupt) return events;
+  if (player.cash < 0) return events; // must reach ₹0+ first!
 
   const roll = rollFairDice();
   state.lastDice = roll;
@@ -444,6 +416,7 @@ export function performRoll(state) {
       player.inJail = false;
       player.jailTurns = 0;
       addLog(state, `${player.name} rolled doubles and escaped Jail!`);
+      events.push({ type: 'notice', text: `DOUBLES! ${player.name} escapes Jail!`, tone: 'good' });
       const oldPos = player.pos;
       const newPos = (oldPos + roll.total) % 40;
       player.pos = newPos;
@@ -453,17 +426,20 @@ export function performRoll(state) {
     } else {
       player.jailTurns += 1;
       if (player.jailTurns >= 3) {
-        addLog(state, `${player.name} must pay ₹${JAIL_FINE} fine after 3 turns in Jail.`);
+        addLog(state, `${player.name} failed 3 turns in Jail — charged ₹${JAIL_FINE} & released!`);
+        events.push({ type: 'notice', text: `3rd try failed! Charged ₹${JAIL_FINE} & released!`, tone: 'bad' });
+        events.push({ type: 'pay', playerId: player.id, amount: JAIL_FINE, reason: 'jail' });
         player.inJail = false;
         player.jailTurns = 0;
-        if (chargePlayer(state, player, JAIL_FINE, null, 'Jail fine') === false) return events;
+        chargePlayer(state, player, JAIL_FINE, null, 'Jail fine (3 turns)');
         const oldPos = player.pos;
         const newPos = (oldPos + roll.total) % 40;
         player.pos = newPos;
         events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos });
         applyLanding(state, player, newPos, events);
       } else {
-        addLog(state, `${player.name} stays in Jail (${player.jailTurns}/3).`);
+        addLog(state, `${player.name} stays in Jail (attempt ${player.jailTurns}/3).`);
+        events.push({ type: 'notice', text: `No double — stay in Jail (${player.jailTurns}/3)`, tone: 'info' });
         state.phase = 'end';
       }
     }
@@ -474,6 +450,7 @@ export function performRoll(state) {
     state.doublesCount += 1;
     if (state.doublesCount >= 3) {
       addLog(state, `${player.name} rolled 3 doubles in a row — Go to Jail!`);
+      events.push({ type: 'notice', text: `3 doubles in a row — Go to Jail!`, tone: 'bad' });
       events.push({ type: 'jail', playerId: player.id });
       sendToJail(state, player, events);
       return events;
@@ -487,6 +464,7 @@ export function performRoll(state) {
   const passedGo = newPos < oldPos;
   if (passedGo) {
     player.cash += GO_SALARY;
+    if (player.cash >= 0) player.lastCreditorId = null;
     addLog(state, `${player.name} passed GO and collected ₹${GO_SALARY}!`);
   }
   player.pos = newPos;
@@ -499,11 +477,10 @@ export function performRoll(state) {
 export function performPayJail(state) {
   const player = currentPlayer(state);
   if (!player || !player.inJail || state.phase !== 'roll') return false;
-  if (player.cash < JAIL_FINE) return false;
-  player.cash -= JAIL_FINE;
+  chargePlayer(state, player, JAIL_FINE, null, 'Jail bail');
   player.inJail = false;
   player.jailTurns = 0;
-  addLog(state, `${player.name} paid ₹${JAIL_FINE} to leave Jail.`);
+  addLog(state, `${player.name} paid ₹${JAIL_FINE} to get out of Jail!`);
   return true;
 }
 
@@ -683,7 +660,7 @@ export function performTradeOffer(state, offer) {
   const to = getPlayer(state, offer.toId);
   if (!from || !to || from.bankrupt || to.bankrupt || from.id === to.id) return false;
   if (offer.offerCash < 0 || offer.requestCash < 0) return false;
-  if (from.cash < offer.offerCash) return false;
+  if (offer.offerCash > 0 && from.cash < offer.offerCash) return false;
   if (!offer.offerProps.every((id) => state.properties[id]?.owner === from.id && state.properties[id]?.houses === 0)) return false;
   if (!offer.requestProps.every((id) => state.properties[id]?.owner === to.id && state.properties[id]?.houses === 0)) return false;
   state.pendingTrade = { ...offer };
@@ -701,12 +678,14 @@ export function performTradeRespond(state, accept) {
     addLog(state, `Trade between ${from?.name} and ${to?.name} was declined.`);
     return true;
   }
-  if (from.cash < t.offerCash || to.cash < t.requestCash) {
+  if ((t.offerCash > 0 && from.cash < t.offerCash) || (t.requestCash > 0 && to.cash < t.requestCash)) {
     addLog(state, `Trade failed — insufficient cash.`);
     return false;
   }
   from.cash = from.cash - t.offerCash + t.requestCash;
   to.cash = to.cash + t.offerCash - t.requestCash;
+  if (from.cash >= 0) from.lastCreditorId = null;
+  if (to.cash >= 0) to.lastCreditorId = null;
   for (const id of t.offerProps) state.properties[id].owner = to.id;
   for (const id of t.requestProps) state.properties[id].owner = from.id;
   addLog(state, `🤝 Trade accepted between ${from.name} and ${to.name}!`);
@@ -714,8 +693,9 @@ export function performTradeRespond(state, accept) {
 }
 
 export function advanceTurn(state, force = false) {
-  if (state.phase === 'gameover') return;
-  if (!force && state.phase !== 'end') return;
+  if (state.phase === 'gameover') return false;
+  if (!force && state.phase !== 'end') return false;
+  if (!force && currentPlayer(state)?.cash < 0) return false; // Must recover to ₹0+ first!
   state.pendingCard = null;
   state.pendingBuy = null;
   state.doublesCount = 0;
@@ -730,6 +710,7 @@ export function advanceTurn(state, force = false) {
     }
   }
   state.phase = 'roll';
+  return true;
 }
 
 export function dismissCard(state) {

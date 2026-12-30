@@ -549,34 +549,34 @@ export function animateDice3D(d1, d2, isDouble = false) {
     const spin2X = r2.x - 720 - (Math.random() > 0.5 ? 360 : 0);
     const spin2Y = r2.y + 1080;
 
-    const dur = 860;
+    const dur = 1420;
 
     const makeCubeKeyframes = (tx, ty, sx, sy, driftX) => [
       { transform: `translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)`, offset: 0 },
-      { transform: `translate3d(${driftX * 1.1}px, -44px, 34px) rotateX(${sx * 0.34}deg) rotateY(${sy * 0.32}deg) rotateZ(${driftX * 14}deg) scale(1.16)`, offset: 0.24 },
-      { transform: `translate3d(${driftX * 0.7}px, 2px, 0px) rotateX(${sx * 0.56}deg) rotateY(${sy * 0.54}deg) rotateZ(${driftX * 6}deg) scale(1.06, 0.90)`, offset: 0.44 },
-      { transform: `translate3d(${driftX * 0.45}px, -22px, 16px) rotateX(${sx * 0.76}deg) rotateY(${sy * 0.74}deg) rotateZ(${-driftX * 6}deg) scale(1.08)`, offset: 0.62 },
-      { transform: `translate3d(${driftX * 0.2}px, 1px, 0px) rotateX(${sx * 0.91}deg) rotateY(${sy * 0.90}deg) rotateZ(${driftX * 2}deg) scale(1.04, 0.94)`, offset: 0.78 },
-      { transform: `translate3d(0, -6px, 5px) rotateX(${sx * 0.97}deg) rotateY(${sy * 0.97}deg) rotateZ(0deg) scale(1.02)`, offset: 0.89 },
+      { transform: `translate3d(${driftX * 1.25}px, -48px, 38px) rotateX(${sx * 0.34}deg) rotateY(${sy * 0.32}deg) rotateZ(${driftX * 14}deg) scale(1.18)`, offset: 0.24 },
+      { transform: `translate3d(${driftX * 0.72}px, 3px, 0px) rotateX(${sx * 0.56}deg) rotateY(${sy * 0.54}deg) rotateZ(${driftX * 6}deg) scale(1.07, 0.89)`, offset: 0.44 },
+      { transform: `translate3d(${driftX * 0.46}px, -24px, 18px) rotateX(${sx * 0.76}deg) rotateY(${sy * 0.74}deg) rotateZ(${-driftX * 6}deg) scale(1.09)`, offset: 0.62 },
+      { transform: `translate3d(${driftX * 0.22}px, 2px, 0px) rotateX(${sx * 0.91}deg) rotateY(${sy * 0.90}deg) rotateZ(${driftX * 2}deg) scale(1.04, 0.94)`, offset: 0.78 },
+      { transform: `translate3d(0, -7px, 6px) rotateX(${sx * 0.97}deg) rotateY(${sy * 0.97}deg) rotateZ(0deg) scale(1.02)`, offset: 0.89 },
       { transform: `translate3d(0, 0, 0) rotateX(${sx}deg) rotateY(${sy}deg) rotateZ(0deg) scale(1)`, offset: 1 },
     ];
 
     const shadowFrames = (driftX) => [
-      { transform: `translateX(0) scale(1)`, opacity: 0.42, offset: 0 },
-      { transform: `translateX(${driftX * 1.1}px) scale(0.52)`, opacity: 0.14, offset: 0.24 },
-      { transform: `translateX(${driftX * 0.7}px) scale(1.12)`, opacity: 0.52, offset: 0.44 },
-      { transform: `translateX(${driftX * 0.45}px) scale(0.72)`, opacity: 0.24, offset: 0.62 },
-      { transform: `translateX(${driftX * 0.2}px) scale(1.06)`, opacity: 0.48, offset: 0.78 },
-      { transform: `translateX(0) scale(0.88)`, opacity: 0.34, offset: 0.89 },
-      { transform: `translateX(0) scale(1)`, opacity: 0.42, offset: 1 },
+      { transform: `translateX(0) scale(1)`, opacity: 0.52, offset: 0 },
+      { transform: `translateX(${driftX * 1.25}px) scale(0.48)`, opacity: 0.16, offset: 0.24 },
+      { transform: `translateX(${driftX * 0.72}px) scale(1.18)`, opacity: 0.62, offset: 0.44 },
+      { transform: `translateX(${driftX * 0.46}px) scale(0.68)`, opacity: 0.28, offset: 0.62 },
+      { transform: `translateX(${driftX * 0.22}px) scale(1.1)`, opacity: 0.56, offset: 0.78 },
+      { transform: `translateX(0) scale(0.86)`, opacity: 0.38, offset: 0.89 },
+      { transform: `translateX(0) scale(1)`, opacity: 0.52, offset: 1 },
     ];
 
     const opts = { duration: dur, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'forwards' };
 
     const a1 = c1.animate(makeCubeKeyframes(r1.x, r1.y, spin1X, spin1Y, -10), opts);
-    const a2 = c2.animate(makeCubeKeyframes(r2.x, r2.y, spin2X, spin2Y, 10), { ...opts, delay: 45 });
+    const a2 = c2.animate(makeCubeKeyframes(r2.x, r2.y, spin2X, spin2Y, 10), { ...opts, delay: 75 });
     s1?.animate(shadowFrames(-10), opts);
-    s2?.animate(shadowFrames(10), { ...opts, delay: 45 });
+    s2?.animate(shadowFrames(10), { ...opts, delay: 75 });
 
     Promise.all([a1.finished, a2.finished]).catch(() => {}).then(() => {
       // Cancel WAAPI fills and write clean final inline transform
@@ -585,12 +585,17 @@ export function animateDice3D(d1, d2, isDouble = false) {
       setDieFace(c2, d2);
       box?.classList.remove('rolling-3d');
 
-      if (isDouble && box) {
-        sfx.doubles();
-        showFloatingBanner(box, 'DOUBLES! +1 ROLL', '#ffd54f');
-        burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 16);
+      if (box) {
+        if (isDouble) {
+          sfx.doubles();
+          showFloatingBanner(box, `DOUBLES! (${d1}+${d2}=${d1 + d2})`, '#ffe047');
+          burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 18);
+        } else {
+          showFloatingBanner(box, `Rolled ${d1} + ${d2} = ${d1 + d2}`, '#ffffff');
+        }
       }
-      resolve();
+      // Pause briefly so players clearly read the dice before piece starts moving
+      setTimeout(resolve, isDouble ? 850 : 620);
     });
   });
 }
@@ -749,16 +754,16 @@ export class PawnLayer {
       if (directJail) {
         const startPt = this._tileCenter(from, { ...player, inJail: false }, [player.id]);
         const endPt = this._tileCenter(10, { ...player, inJail: true }, [player.id]);
-        const dur = 640;
+        const dur = 1080;
         const t0 = performance.now();
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / dur);
           const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
           const x = startPt.x + (endPt.x - startPt.x) * ease;
           const y = startPt.y + (endPt.y - startPt.y) * ease;
-          const lift = Math.sin(u * Math.PI) * 68;
-          const tilt = Math.sin(u * Math.PI) * 26;
-          const sc = 1 + Math.sin(u * Math.PI) * 0.42;
+          const lift = Math.sin(u * Math.PI) * 76;
+          const tilt = Math.sin(u * Math.PI) * 28;
+          const sc = 1 + Math.sin(u * Math.PI) * 0.45;
           entry.wrap.style.transform = `translate3d(${x}px, ${y}px, 0)`;
           entry.body.style.transform = `translateY(${-lift}px) rotate(${tilt}deg) scale(${sc})`;
           entry.shadow.style.transform = `scale(${1 - Math.sin(u * Math.PI) * 0.45})`;
@@ -767,14 +772,14 @@ export class PawnLayer {
             requestAnimationFrame(tick);
           } else {
             sfx.jail();
-            this._spawnRipple(endPt.x, endPt.y, '#ff1744');
+            this._spawnRipple(endPt.x, endPt.y, '#ff2e3b');
             shakeElement(this.board);
             flashJailCage(this.board);
             entry.body.style.transform = '';
             entry.shadow.style.transform = '';
             entry.shadow.style.opacity = '';
             this.syncInstant(state, player.id);
-            resolve();
+            setTimeout(resolve, 480);
           }
         };
         requestAnimationFrame(tick);
@@ -787,7 +792,8 @@ export class PawnLayer {
       const steps = stepDir === 1 ? fwd : bwd;
       if (steps <= 0 || steps > 40) return resolve();
 
-      const stepMs = steps > 10 ? 95 : steps > 6 ? 128 : 155;
+      // Slower, crisp, readable tile-by-tile hops
+      const stepMs = steps > 14 ? 135 : steps > 8 ? 205 : 265;
       let curr = from;
       let stepIdx = 0;
 
@@ -796,7 +802,7 @@ export class PawnLayer {
         const p0 = this._tileCenter(curr, { ...player, inJail: false }, [player.id]);
         const p1 = this._tileCenter(next, { ...player, inJail: false }, [player.id]);
         const dirSign = p1.x >= p0.x ? 1 : -1;
-        const hopH = steps > 10 ? 18 : 25;
+        const hopH = steps > 12 ? 20 : 28;
         const t0 = performance.now();
 
         const anim = (now) => {
@@ -813,7 +819,7 @@ export class PawnLayer {
           entry.wrap.style.transform = `translate3d(${x}px, ${y}px, 0)`;
           entry.body.style.transform = `translateY(${-lift}px) rotate(${rot}deg) scale(${scX}, ${scY})`;
           entry.shadow.style.transform = `scale(${1 - arc * 0.42})`;
-          entry.shadow.style.opacity = String(0.48 - arc * 0.28);
+          entry.shadow.style.opacity = String(0.5 - arc * 0.28);
 
           if (u < 1) {
             requestAnimationFrame(anim);
@@ -821,24 +827,26 @@ export class PawnLayer {
             curr = next;
             stepIdx++;
             sfx.step(stepIdx);
-            this._spawnRipple(p1.x, p1.y, stepIdx === steps ? player.color : 'rgba(255,255,255,0.85)');
+            this._spawnRipple(p1.x, p1.y, stepIdx === steps ? player.color : 'rgba(255,255,255,0.92)');
 
-            // Celebrate passing GO mid-hop!
-            if (next === 0 && stepDir === 1) {
+            // Celebrate passing GO mid-hop with a clear readable pause!
+            const hitGo = next === 0 && stepDir === 1;
+            if (hitGo) {
               const goEl = this.board.querySelector('[data-tid="0"]');
               if (goEl) {
-                showFloatingBanner(goEl, '+₹200', '#69f0ae');
-                burstParticles(goEl, ['#ffeb3b', '#69f0ae', '#ffffff'], 12);
+                sfx.cash();
+                showFloatingBanner(goEl, '+₹200 GO!', '#69f0ae');
+                burstParticles(goEl, ['#ffeb3b', '#69f0ae', '#ffffff'], 16);
               }
             }
 
             if (stepIdx >= steps) {
-              // Final squash-and-settle landing bounce
+              // Final squash-and-settle landing bounce + readable pause
               entry.body.animate([
-                { transform: 'translateY(0) scale(1.2, 0.82)' },
-                { transform: 'translateY(-5px) scale(0.95, 1.07)' },
+                { transform: 'translateY(0) scale(1.22, 0.80)' },
+                { transform: 'translateY(-6px) scale(0.95, 1.08)' },
                 { transform: 'translateY(0) scale(1, 1)' },
-              ], { duration: 220, easing: 'ease-out' });
+              ], { duration: 300, easing: 'ease-out' });
               entry.body.style.transform = '';
               entry.shadow.style.transform = '';
               entry.shadow.style.opacity = '';
@@ -846,9 +854,9 @@ export class PawnLayer {
               setTimeout(() => {
                 this.syncInstant(state, player.id);
                 resolve();
-              }, 110);
+              }, 480);
             } else {
-              doHop();
+              setTimeout(doHop, hitGo ? 460 : 55);
             }
           }
         };
@@ -897,19 +905,20 @@ export function animateCardDraw(deckType, text) {
       { transform: `translate(${startX}px, ${startY}px) rotate(-45deg) scale(0.32)`, opacity: 0.9 },
       { transform: `translate(0px, -24px) rotate(0deg) scale(1.06)`, opacity: 1, offset: 0.65 },
       { transform: `translate(0px, 0px) rotate(0deg) scale(1)`, opacity: 1 },
-    ], { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+    ], { duration: 780, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
 
     const flipAnim = inner.animate([
       { transform: 'rotateY(0deg)' },
       { transform: 'rotateY(90deg)', offset: 0.45 },
       { transform: 'rotateY(180deg)' },
-    ], { duration: 500, delay: 120, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' });
+    ], { duration: 840, delay: 220, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' });
 
     Promise.all([moveAnim.finished, flipAnim.finished]).catch(() => {}).then(() => {
+      // Hold flipped card clearly on screen so players can read it effortlessly
       setTimeout(() => {
         flyer.remove();
         resolve();
-      }, 90);
+      }, 650);
     });
   });
 }
@@ -932,12 +941,12 @@ export function animateCashBills(fromEl, toEl, count = 5) {
     bill.style.top = `${sy}px`;
     document.body.appendChild(bill);
 
-    const curve = (i - count / 2) * 16;
+    const curve = (i - count / 2) * 18;
     const anim = bill.animate([
       { transform: `translate(-50%, -50%) scale(0.5) rotate(${curve}deg)`, opacity: 0 },
-      { transform: `translate(calc(-50% + ${dx * 0.45}px), calc(-50% + ${dy * 0.45 - 32 + Math.abs(curve)}px)) scale(1.1) rotate(${-curve}deg)`, opacity: 1, offset: 0.5 },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.55) rotate(${curve * 1.5}deg)`, opacity: 0 },
-    ], { duration: 540, delay: i * 55, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
+      { transform: `translate(calc(-50% + ${dx * 0.45}px), calc(-50% + ${dy * 0.45 - 38 + Math.abs(curve)}px)) scale(1.15) rotate(${-curve}deg)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.6) rotate(${curve * 1.5}deg)`, opacity: 0 },
+    ], { duration: 920, delay: i * 95, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
     anim.finished.catch(() => {}).then(() => bill.remove());
   }
 }
@@ -953,24 +962,57 @@ export function showFloatingBanner(anchorEl, text, color = '#69f0ae') {
   el.style.color = color;
   document.body.appendChild(el);
   const anim = el.animate([
-    { transform: 'translate(-50%, 8px) scale(0.6)', opacity: 0 },
-    { transform: 'translate(-50%, -18px) scale(1.12)', opacity: 1, offset: 0.25 },
-    { transform: 'translate(-50%, -44px) scale(1)', opacity: 1, offset: 0.72 },
-    { transform: 'translate(-50%, -62px) scale(0.9)', opacity: 0 },
-  ], { duration: 1050, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    { transform: 'translate(-50%, 10px) scale(0.6)', opacity: 0 },
+    { transform: 'translate(-50%, -18px) scale(1.12)', opacity: 1, offset: 0.18 },
+    { transform: 'translate(-50%, -44px) scale(1)', opacity: 1, offset: 0.8 },
+    { transform: 'translate(-50%, -66px) scale(0.92)', opacity: 0 },
+  ], { duration: 1950, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   anim.finished.catch(() => {}).then(() => el.remove());
 }
 
-export function animateCashCounter(el, fromVal, toVal, dur = 480) {
+/**
+ * Prominent readable center-board pill notice for rent, tax, jail, and card results
+ */
+export function showCenterNotice(text, tone = 'info', duration = 1750) {
+  return new Promise((resolve) => {
+    document.querySelectorAll('.center-notice').forEach((n) => n.remove());
+    const anchor = document.querySelector('.center') || document.body;
+    const r = anchor.getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = `center-notice ${tone}`;
+    el.textContent = text;
+    el.style.left = `${r.left + r.width / 2}px`;
+    el.style.top = `${r.top + r.height / 2}px`;
+    document.body.appendChild(el);
+
+    const anim = el.animate([
+      { transform: 'translate(-50%, -40%) scale(0.7)', opacity: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.06)', opacity: 1, offset: 0.14 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.84 },
+      { transform: 'translate(-50%, -62%) scale(0.92)', opacity: 0 },
+    ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    anim.finished.catch(() => {}).then(() => {
+      el.remove();
+      resolve();
+    });
+  });
+}
+
+export function animateCashCounter(el, fromVal, toVal, dur = 880) {
   if (!el || fromVal === toVal) return;
   const diff = toVal - fromVal;
   const t0 = performance.now();
   const step = (now) => {
     const u = Math.min(1, (now - t0) / dur);
     const ease = 1 - Math.pow(1 - u, 3);
-    el.textContent = `₹ ${Math.round(fromVal + diff * ease)}`;
+    const val = Math.round(fromVal + diff * ease);
+    el.textContent = val < 0 ? `-₹ ${Math.abs(val)}` : `₹ ${val}`;
+    el.classList.toggle('neg-cash', val < 0);
     if (u < 1) requestAnimationFrame(step);
-    else el.textContent = `₹ ${toVal}`;
+    else {
+      el.textContent = toVal < 0 ? `-₹ ${Math.abs(toVal)}` : `₹ ${toVal}`;
+      el.classList.toggle('neg-cash', toVal < 0);
+    }
   };
   requestAnimationFrame(step);
 }
@@ -1038,8 +1080,8 @@ function flashJailCage(board) {
   const jail = board?.querySelector('.jail-box');
   if (!jail) return;
   jail.animate([
-    { backgroundColor: '#a8acb8' },
-    { backgroundColor: '#ef5350', offset: 0.25 },
-    { backgroundColor: '#a8acb8' },
-  ], { duration: 520, easing: 'ease-out' });
+    { backgroundColor: '#f5f8fc' },
+    { backgroundColor: '#ff5252', offset: 0.25 },
+    { backgroundColor: '#f5f8fc' },
+  ], { duration: 680, easing: 'ease-out' });
 }

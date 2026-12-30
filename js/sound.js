@@ -71,14 +71,15 @@ class SoundFX {
   }
 
   dice() {
-    // Throw rattle + two decreasing wooden clacks
-    this.noiseBurst(0.045, 920, 0.14, 0.02);
-    this.noiseBurst(0.035, 1340, 0.11, 0.11);
-    this.noiseBurst(0.04, 1100, 0.13, 0.24);
-    this.noiseBurst(0.03, 1520, 0.09, 0.39);
-    this.noiseBurst(0.038, 1280, 0.12, 0.56);
-    this.noiseBurst(0.028, 1460, 0.08, 0.71);
-    this.noiseBurst(0.025, 1650, 0.06, 0.84);
+    // Longer realistic throw rattle + bouncing wooden clacks matching 1.42s roll
+    this.noiseBurst(0.055, 880, 0.14, 0.03);
+    this.noiseBurst(0.04, 1280, 0.11, 0.16);
+    this.noiseBurst(0.045, 1060, 0.13, 0.34);
+    this.noiseBurst(0.035, 1460, 0.1, 0.56);
+    this.noiseBurst(0.042, 1220, 0.12, 0.78);
+    this.noiseBurst(0.032, 1420, 0.09, 1.0);
+    this.noiseBurst(0.028, 1580, 0.07, 1.18);
+    this.noiseBurst(0.024, 1700, 0.06, 1.32);
   }
 
   step(idx = 0) {

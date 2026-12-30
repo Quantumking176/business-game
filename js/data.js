@@ -1,7 +1,7 @@
 // Exact Indian BUSINESS board transcribed from screenshots
 export const STARTING_CASH = 1000;
 export const GO_SALARY = 200;
-export const JAIL_FINE = 50;
+export const JAIL_FINE = 100;
 export const MAX_PLAYERS = 7;
 
 export const COLOR_GROUPS = {
@@ -71,46 +71,22 @@ export const PLAYER_STYLES = [
   { color: '#f9a825', name: 'Gold',   emoji: '🧑🏽' },
 ];
 
-// Official-style Indian Business / Monopoly CHANCE deck (18 cards)
-export const CHANCE_CARDS = [
-  { id: 'c1',  text: 'Advance to GO. Collect ₹200.', action: 'moveTo', target: 0, collectGo: true },
-  { id: 'c2',  text: 'Advance to Jaipur. If you pass GO, collect ₹200.', action: 'moveTo', target: 24, collectGo: true },
-  { id: 'c3',  text: 'Advance to Ludhiana. If you pass GO, collect ₹200.', action: 'moveTo', target: 11, collectGo: true },
-  { id: 'c4',  text: 'Take a walk on Marine Drive — Advance to Mumbai.', action: 'moveTo', target: 39, collectGo: true },
-  { id: 'c5',  text: 'Advance to Chennai Railway Station. If you pass GO, collect ₹200.', action: 'moveTo', target: 5, collectGo: true },
-  { id: 'c6',  text: 'Advance to the nearest Railway Station. Pay double rent if owned.', action: 'nearestStation' },
-  { id: 'c7',  text: 'Advance to the nearest Railway Station. Pay double rent if owned.', action: 'nearestStation' },
-  { id: 'c8',  text: 'Advance to the nearest Utility (Electric or Water).', action: 'nearestUtility' },
-  { id: 'c9',  text: 'Bank pays you a dividend of ₹50.', action: 'cash', amount: 50 },
-  { id: 'c10', text: 'Your building loan matures. Collect ₹150.', action: 'cash', amount: 150 },
-  { id: 'c11', text: 'You won a crossword competition! Collect ₹100.', action: 'cash', amount: 100 },
-  { id: 'c12', text: 'Traffic challan / Speeding fine: Pay ₹15.', action: 'cash', amount: -15 },
-  { id: 'c13', text: 'Go back 3 spaces.', action: 'moveBy', steps: -3 },
-  { id: 'c14', text: 'Go directly to Jail. Do not pass GO, do not collect ₹200.', action: 'jail' },
-  { id: 'c15', text: 'Get Out of Jail Free! Keep this card until needed.', action: 'jailCard' },
-  { id: 'c16', text: 'Make general repairs on all your property: Pay ₹25 per house and ₹100 per hotel.', action: 'repairs', house: 25, hotel: 100 },
-  { id: 'c17', text: 'You have been elected Chairman of the Board. Pay each player ₹50.', action: 'payEach', amount: 50 },
-  { id: 'c18', text: 'Advance to Bengaluru. If you pass GO, collect ₹200.', action: 'moveTo', target: 34, collectGo: true },
+// Exact 100% Random Chance & Community Chest card pool (drawn uniformly with CSPRNG fairInt)
+export const RANDOM_EVENT_CARDS = [
+  { id: 'r1',  text: 'Move back 3 spaces.', action: 'moveBy', steps: -3 },
+  { id: 'r2',  text: 'Go to Jail without passing GO. (Do not collect ₹200)', action: 'jail' },
+  { id: 'r3',  text: 'Move to a random city!', action: 'randomCity', collectGo: true },
+  { id: 'r4',  text: 'Pay ₹150 tax.', action: 'cash', amount: -150 },
+  { id: 'r5',  text: 'Pay ₹100 tax.', action: 'cash', amount: -100 },
+  { id: 'r6',  text: 'Collect ₹10 from all players.', action: 'collectEach', amount: 10 },
+  { id: 'r7',  text: 'Collect ₹20 from all players.', action: 'collectEach', amount: 20 },
+  { id: 'r8',  text: 'Bank gifts you ₹100.', action: 'cash', amount: 100 },
+  { id: 'r9',  text: 'Bank gifts you ₹150.', action: 'cash', amount: 150 },
+  { id: 'r10', text: 'Bank gifts you ₹200.', action: 'cash', amount: 200 },
+  { id: 'r11', text: 'Go to a random city without passing GO. (Do not collect ₹200)', action: 'randomCity', collectGo: false },
+  { id: 'r12', text: 'Go to Jail.', action: 'jail' },
+  { id: 'r13', text: 'Get a free card to get out of Jail!', action: 'jailCard' },
 ];
 
-// Official-style Indian Business / Monopoly COMMUNITY CHEST deck (18 cards)
-export const CHEST_CARDS = [
-  { id: 'k1',  text: 'Advance to GO. Collect ₹200.', action: 'moveTo', target: 0, collectGo: true },
-  { id: 'k2',  text: 'Bank error in your favour! Collect ₹200.', action: 'cash', amount: 200 },
-  { id: 'k3',  text: 'Doctor’s fee. Pay ₹50.', action: 'cash', amount: -50 },
-  { id: 'k4',  text: 'From sale of stock you get ₹50.', action: 'cash', amount: 50 },
-  { id: 'k5',  text: 'Diwali bonus matures! Receive ₹100.', action: 'cash', amount: 100 },
-  { id: 'k6',  text: 'Income tax refund. Collect ₹20.', action: 'cash', amount: 20 },
-  { id: 'k7',  text: 'It is your birthday! Collect ₹10 from every player.', action: 'collectEach', amount: 10 },
-  { id: 'k8',  text: 'Life insurance matures. Collect ₹100.', action: 'cash', amount: 100 },
-  { id: 'k9',  text: 'Pay hospital fees of ₹100.', action: 'cash', amount: -100 },
-  { id: 'k10', text: 'Pay school fees of ₹50.', action: 'cash', amount: -50 },
-  { id: 'k11', text: 'Receive ₹25 consultancy fee.', action: 'cash', amount: 25 },
-  { id: 'k12', text: 'You won second prize in a talent show. Collect ₹10.', action: 'cash', amount: 10 },
-  { id: 'k13', text: 'You inherit ₹100.', action: 'cash', amount: 100 },
-  { id: 'k14', text: 'Get Out of Jail Free! Keep this card until needed.', action: 'jailCard' },
-  { id: 'k15', text: 'Go directly to Jail. Do not pass GO, do not collect ₹200.', action: 'jail' },
-  { id: 'k16', text: 'Assessed for street repairs: Pay ₹40 per house and ₹115 per hotel.', action: 'repairs', house: 40, hotel: 115 },
-  { id: 'k17', text: 'Wedding gift received! Collect ₹50 from every player.', action: 'collectEach', amount: 50 },
-  { id: 'k18', text: 'Electricity meter fine. Pay ₹40.', action: 'cash', amount: -40 },
-];
+export const CHANCE_CARDS = RANDOM_EVENT_CARDS;
+export const CHEST_CARDS = RANDOM_EVENT_CARDS;

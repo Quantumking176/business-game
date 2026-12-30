@@ -41,6 +41,7 @@ import {
   animateCardDraw,
   animateCashBills,
   showFloatingBanner,
+  showCenterNotice,
   animateCashCounter,
   burstParticles,
   launchVictoryConfetti,
@@ -262,7 +263,10 @@ function handleIntent(actorId, action, payload = {}) {
     }
   } else if (action === 'END_TURN') {
     if (cp.id !== actorId) return;
-    advanceTurn(state);
+    if (!advanceTurn(state)) {
+      toast('Cash is negative! Sell, mortgage, or trade to reach ₹0+ first.');
+      return;
+    }
   } else if (action === 'DISMISS_CARD') {
     dismissCard(state);
   }
@@ -279,9 +283,39 @@ function handleIntent(actorId, action, payload = {}) {
   }
 }
 
-// ===== SEQUENTIAL 60FPS ANIMATION PIPELINE =====
+// ===== SEQUENTIAL READABLE 60FPS ANIMATION PIPELINE =====
+function pauseCardForReading(deck, text) {
+  return new Promise((resolve) => {
+    const isChance = deck === 'chance';
+    const cp = currentPlayer(state);
+    const isBot = state?.mode !== 'online' && !!cp?.isBot;
+    openModal(`
+      <div class="modal-title">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
+      <div class="card-inner-frame ${isChance ? '' : 'chest'}">
+        <div class="card-inner-title">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
+        <div class="card-inner-text">${text}</div>
+      </div>
+      <button class="modal-close" id="btn-card-ok">OK</button>
+    `, '#f07600', 'cream');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      closeModal();
+      if (state) state.pendingCard = null;
+      resolve();
+    };
+    const okBtn = $('btn-card-ok');
+    if (okBtn) okBtn.onclick = finish;
+    // Give bots & remote online viewers a generous pause to read the card before the pawn moves
+    const autoRead = isBot || (state?.mode === 'online' && cp?.id !== net.myPlayerId);
+    if (autoRead) setTimeout(finish, 2900);
+  });
+}
+
 async function handleEvents(events = [], prevCash = null) {
-  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice');
 
   for (const ev of events) {
     if (ev.type === 'dice') {
@@ -292,30 +326,39 @@ async function handleEvents(events = [], prevCash = null) {
       await pawnLayer.hopPath(state, ev.playerId, ev.from, 10, { directJail: true });
     } else if (ev.type === 'card') {
       await animateCardDraw(ev.deck, ev.text);
+      await pauseCardForReading(ev.deck, ev.text);
+      await wait(240);
+    } else if (ev.type === 'notice') {
+      await showCenterNotice(ev.text, ev.tone || 'info', 1850);
     } else if (ev.type === 'buy') {
       sfx.buy();
       const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
       const owner = getPlayer(state, ev.playerId);
       if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 16);
+      await wait(260);
     } else if (ev.type === 'build') {
       sfx.build();
       const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
-      if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 10);
+      if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 12);
+      await wait(280);
     } else if (ev.type === 'passGo') {
       sfx.cash();
       const goEl = $('board').querySelector('[data-tid="0"]');
       const cardEl = getPlayerCardEl(ev.playerId);
       if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
+      await showCenterNotice(`Passed GO! Collected +₹${ev.amount}`, 'good', 1500);
     } else if (ev.type === 'pay') {
       sfx.pay();
       const fromEl = getPlayerCardEl(ev.playerId);
       const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
       if (fromEl && toEl) animateCashBills(fromEl, toEl, 5);
+      await wait(650);
     } else if (ev.type === 'cash') {
       sfx.cash();
       const toEl = getPlayerCardEl(ev.playerId);
       const center = document.querySelector('.center');
       if (center && toEl) animateCashBills(center, toEl, 4);
+      await wait(580);
     }
   }
 
@@ -526,10 +569,12 @@ function renderGame(prevCashMap = null) {
 
   state.players.forEach((p, idx) => {
     const isAct = cp?.id === p.id;
+    const isNeg = p.cash < 0 && !p.bankrupt;
     const card = document.createElement('div');
-    card.className = 'player-card ' + (isAct ? 'active' : 'inactive') + (p.bankrupt ? ' bankrupt' : '');
+    card.className = 'player-card ' + (isAct ? 'active' : 'inactive') + (p.bankrupt ? ' bankrupt' : '') + (isNeg ? ' is-negative' : '');
     card.dataset.pid = p.id;
     const oldVal = prevCashMap?.has(p.id) ? prevCashMap.get(p.id) : (lastCashById.get(p.id) ?? p.cash);
+    const fmt = (v) => (v < 0 ? `-₹ ${Math.abs(v)}` : `₹ ${v}`);
     card.innerHTML = `
       <div class="avatar">${makeAvatarSVG(idx)}</div>
       <div class="p-info">
@@ -539,7 +584,7 @@ function renderGame(prevCashMap = null) {
         </div>
         <div class="p-money">
           ${makeCashSVG()}
-          <span class="amount" data-amt="${p.id}">₹ ${oldVal}</span>
+          <span class="amount${oldVal < 0 ? ' neg-cash' : ''}" data-amt="${p.id}">${fmt(oldVal)}</span>
         </div>
       </div>`;
     card.addEventListener('click', () => showPlayerInfo(p.id, idx));
@@ -547,9 +592,9 @@ function renderGame(prevCashMap = null) {
 
     if (oldVal !== p.cash) {
       const amtEl = card.querySelector(`[data-amt="${p.id}"]`);
-      animateCashCounter(amtEl, oldVal, p.cash, 480);
+      animateCashCounter(amtEl, oldVal, p.cash, 880);
       const diff = p.cash - oldVal;
-      showFloatingBanner(card, (diff > 0 ? '+₹' : '-₹') + Math.abs(diff), diff > 0 ? '#69f0ae' : '#ff5252');
+      showFloatingBanner(card, (diff > 0 ? '+₹' : '-₹') + Math.abs(diff), diff > 0 ? '#69f0ae' : '#ff2e3b');
     }
 
     if (isTwo && idx === 0) {
@@ -611,6 +656,23 @@ function renderControls() {
     return;
   }
 
+  // Negative balance recovery blocker: must reach ₹0 or above before playing next chance / ending turn!
+  if (cp && cp.cash < 0 && !cp.bankrupt) {
+    const alert = document.createElement('div');
+    alert.className = 'neg-alert';
+    alert.textContent = `⚠ ${cp.name} has -₹${Math.abs(cp.cash)}! Sell, mortgage, or trade to reach ₹0+`;
+    prompt.textContent = '';
+    btns.appendChild(alert);
+    if (canAct) {
+      const bkBtn = document.createElement('button');
+      bkBtn.className = 'act-btn pass';
+      bkBtn.textContent = 'DECLARE BANKRUPTCY';
+      bkBtn.onclick = () => dispatch('BANKRUPT');
+      btns.appendChild(bkBtn);
+    }
+    return;
+  }
+
   if (!canAct) {
     prompt.textContent = cp?.isBot ? `${cp.name} (CPU) is thinking...` : `Waiting for ${cp?.name}...`;
     return;
@@ -618,22 +680,30 @@ function renderControls() {
 
   if (state.phase === 'roll') {
     diceBox.classList.add('ready');
-    prompt.textContent = cp.inJail ? `${cp.name} is in Jail! Roll doubles or pay ₹${JAIL_FINE}` : 'Roll the dice';
     if (cp.inJail) {
-      if (cp.cash >= JAIL_FINE) {
-        const jBtn = document.createElement('button');
-        jBtn.className = 'act-btn jail';
-        jBtn.textContent = `Pay ₹${JAIL_FINE}`;
-        jBtn.onclick = () => dispatch('PAY_JAIL');
-        btns.appendChild(jBtn);
-      }
-      if (cp.jailCards > 0) {
-        const cBtn = document.createElement('button');
-        cBtn.className = 'act-btn end';
-        cBtn.textContent = 'Use Free Card';
-        cBtn.onclick = () => dispatch('USE_JAIL_CARD');
-        btns.appendChild(cBtn);
-      }
+      const attempt = cp.jailTurns + 1;
+      prompt.textContent = `IN JAIL — Choose an option (Attempt ${attempt}/3)`;
+
+      const payBtn = document.createElement('button');
+      payBtn.className = 'act-btn jail';
+      payBtn.textContent = `1. PAY ₹${JAIL_FINE}`;
+      payBtn.onclick = () => dispatch('PAY_JAIL');
+
+      const cardBtn = document.createElement('button');
+      cardBtn.className = 'act-btn end';
+      cardBtn.textContent = `2. FREE CARD (${cp.jailCards})`;
+      cardBtn.disabled = cp.jailCards <= 0;
+      if (cp.jailCards <= 0) cardBtn.style.opacity = '0.45';
+      cardBtn.onclick = () => { if (cp.jailCards > 0) dispatch('USE_JAIL_CARD'); };
+
+      const dblBtn = document.createElement('button');
+      dblBtn.className = 'act-btn roll';
+      dblBtn.textContent = `3. ROLL DOUBLE (${attempt}/3)`;
+      dblBtn.onclick = () => dispatch('ROLL');
+
+      btns.append(payBtn, cardBtn, dblBtn);
+    } else {
+      prompt.textContent = 'Tap the dice to roll';
     }
   } else if (state.phase === 'buy' && state.pendingBuy != null) {
     prompt.textContent = 'Make a decision';
@@ -732,15 +802,19 @@ function showLandBoughtModal(lb) {
         <div class="buyer-pill" style="background:${buyer.color}">${buyer.name}</div>
       </div>
     </div>
+    <button class="modal-close" id="lb-ok" style="margin-top:10px;padding:7px;font-size:13px;">OK</button>
   `, '#f07600', 'cream');
-  clearTimeout(boughtTimer);
-  boughtTimer = setTimeout(() => {
+  const finish = () => {
+    clearTimeout(boughtTimer);
     if (state?.lastBought?.ts === lb.ts) {
       closeModal();
       state.lastBought = null;
       scheduleBotIfNeeded();
     }
-  }, 1800);
+  };
+  $('lb-ok').onclick = finish;
+  clearTimeout(boughtTimer);
+  boughtTimer = setTimeout(finish, 3100);
 }
 
 function showAuctionModal() {
@@ -927,8 +1001,8 @@ function showPlayerInfo(playerId, idx = 0) {
       <div style="width:62px;height:62px;border-radius:50%;overflow:hidden;border:3.5px solid ${p.color};box-shadow:0 3px 8px rgba(0,0,0,0.25);">${makeAvatarSVG(idx)}</div>
       <div>
         <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:5px;">${p.name}</div>
-        <div style="display:flex;align-items:center;gap:6px;font-weight:900;font-size:17px;color:#1b8a10;">
-          <span style="width:26px;height:16px;display:inline-block;">${makeCashSVG('bill-svg')}</span> ₹ ${p.cash}
+        <div style="display:flex;align-items:center;gap:6px;font-weight:900;font-size:17px;color:${p.cash < 0 ? '#ff1e2d' : '#1b8a10'};">
+          <span style="width:26px;height:16px;display:inline-block;">${makeCashSVG('bill-svg')}</span> ${p.cash < 0 ? '-₹ ' + Math.abs(p.cash) : '₹ ' + p.cash}
         </div>
       </div>
     </div>
@@ -978,7 +1052,7 @@ function showTradeModal() {
       </div>
       <div class="trade-col">
         <div style="font-size:12px;font-weight:900;">You Give (${me.name}):</div>
-        <input type="number" id="tr-ocash" min="0" max="${me.cash}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #ccc;font-weight:800;" placeholder="Cash ₹" />
+        <input type="number" id="tr-ocash" min="0" max="${Math.max(0, me.cash)}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #ccc;font-weight:800;" placeholder="Cash ₹" />
         <div class="trade-prop-list">
           ${myProps.map((t) => `<span class="trade-chip ${offerProps.has(t.id) ? 'selected' : ''}" data-my="${t.id}">${t.name}</span>`).join('') || '<span style="font-size:11px;opacity:0.6">No unimproved props</span>'}
         </div>
@@ -1168,7 +1242,7 @@ async function silentUpdateCheck() {
   } catch {}
 }
 
-// ===== FAIR BOT AI (exact same crypto-RNG dice — ZERO bias!) =====
+// ===== FAIR BOT AI (exact same crypto-RNG dice — ZERO bias, relaxed readable pacing!) =====
 function scheduleBotIfNeeded() {
   clearTimeout(botTimer);
   if (!state || isAnimating || state.phase === 'gameover' || state.mode === 'online') return;
@@ -1187,7 +1261,7 @@ function scheduleBotIfNeeded() {
       } else {
         handleIntent(bidder.id, 'AUCTION_FOLD');
       }
-    }, 820);
+    }, 1300);
     return;
   }
 
@@ -1202,7 +1276,8 @@ function scheduleBotIfNeeded() {
       handleIntent(cp.id, 'DISMISS_CARD');
       return;
     }
-    if (state.phase === 'debt') {
+    // Recover from negative cash first (must be ₹0+ before playing next turn!)
+    if (cp.cash < 0) {
       const m = getMortgageableTiles(state, cp.id);
       if (m.length) { handleIntent(cp.id, 'MORTGAGE', { tileId: m[0] }); return; }
       const s = getSellableTiles(state, cp.id);
@@ -1212,7 +1287,7 @@ function scheduleBotIfNeeded() {
     }
     if (state.phase === 'roll') {
       if (cp.inJail && cp.jailCards > 0) handleIntent(cp.id, 'USE_JAIL_CARD');
-      else if (cp.inJail && cp.cash >= 250) handleIntent(cp.id, 'PAY_JAIL');
+      else if (cp.inJail && cp.cash >= 300) handleIntent(cp.id, 'PAY_JAIL');
       handleIntent(cp.id, 'ROLL');
     } else if (state.phase === 'buy') {
       const tile = TILES[state.pendingBuy];
@@ -1220,13 +1295,13 @@ function scheduleBotIfNeeded() {
       else handleIntent(cp.id, 'START_AUCTION');
     } else if (state.phase === 'end') {
       const buildable = getBuildableTiles(state, cp.id);
-      if (buildable.length && cp.cash >= TILES[buildable[0]].buildCost + 120) {
+      if (buildable.length && cp.cash >= TILES[buildable[0]].buildCost + 140) {
         handleIntent(cp.id, 'BUILD', { tileId: buildable[0] });
         return;
       }
       handleIntent(cp.id, 'END_TURN');
     }
-  }, 850);
+  }, 1500);
 }
 
 // ===== LOBBY LOGIC =====
@@ -1447,7 +1522,14 @@ $('btn-start-online').onclick = () => {
 // In-game action bar
 $('btn-menu').onclick = showMenuModal;
 $('btn-open-log-multi').onclick = showFairnessModal;
-$('dice-box').onclick = () => { if (canActNow() && state?.phase === 'roll') dispatch('ROLL'); };
+$('dice-box').onclick = () => {
+  if (!canActNow() || state?.phase !== 'roll') return;
+  if (currentPlayer(state).cash < 0) {
+    toast('Cash is negative! Sell, mortgage, or trade to reach ₹0+ first.');
+    return;
+  }
+  dispatch('ROLL');
+};
 
 function toggleBoardMode(mode) {
   if (!state) return;

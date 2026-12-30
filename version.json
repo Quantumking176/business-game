@@ -1,6 +1,6 @@
 {
-  "version": "3.1.0",
-  "build": 6,
+  "version": "4.0.0",
+  "build": 7,
   "released": "2026-12-30",
-  "notes": "Replaced all black UI/borders/gaps/dice shadows with crisp bright white & vivid blue, forced light color-scheme (fixes MIUI/HyperOS black WebView & dice inversion), pixel-fixed 3D white dice with vivid red/blue pips, and rebuilt the Home screen to match the exact BUSINESS starting screen (brighter)."
+  "notes": "Rich 3D shadows & glossy highlights everywhere (board, tiles, lawn, decks, buttons, player cards, modals, pawns, dice, buildings), slower readable animations & action banners, exact 13 random Chance/Chest cards (including random city CSPRNG moves), 3-option Jail (₹100 fine, free card, roll double x3 auto-₹100), and full negative cash recovery system (red negative balance; must reach ₹0+ to play next turn)."
 }
