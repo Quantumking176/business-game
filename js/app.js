@@ -378,7 +378,13 @@ function handleIntent(actorId, action, payload = {}) {
     if (cp.id !== actorId) return;
     startAuction(state);
   } else if (action === 'AUCTION_BID') {
-    if (placeAuctionBid(state, actorId, payload.amount)) sfx.bid();
+    const hadAuc = !!state.auction;
+    if (placeAuctionBid(state, actorId, payload.amount)) {
+      sfx.bid();
+      if (hadAuc && !state.auction && state.lastBought) {
+        events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
+      }
+    }
   } else if (action === 'AUCTION_FOLD') {
     const hadAuc = state.auction;
     foldAuction(state, actorId);
@@ -448,12 +454,12 @@ function handleIntent(actorId, action, payload = {}) {
     net.broadcastState(state, events);
   }
 
-  const hasSeqAnim = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card');
-  if (hasSeqAnim) {
-    handleEvents(events, prevCash);
-  } else {
-    handleEvents(events, prevCash);
+  // Close auction modal immediately the instant bidding ends (no waiting on animations!)
+  if (activeModalType === 'auction' && !state.auction) {
+    closeModal();
   }
+
+  handleEvents(events, prevCash);
 }
 
 // ===== SEQUENTIAL READABLE 60FPS ANIMATION PIPELINE =====
@@ -488,52 +494,118 @@ function pauseCardForReading(deck, text) {
 
 async function handleEvents(events = [], prevCash = null) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice' || e.type === 'tradeResult');
 
-  for (const ev of events) {
+  // Immediately close auction popup once state.auction is cleared (works on host, clients & bots)
+  if (activeModalType === 'auction' && !state?.auction) {
+    closeModal();
+  }
+
+  const liveCash = new Map(prevCash || lastCashById);
+  const applyLiveCash = (pid, newVal) => {
+    const oldVal = liveCash.has(pid) ? liveCash.get(pid) : newVal;
+    if (oldVal === newVal) return;
+    liveCash.set(pid, newVal);
+    lastCashById.set(pid, newVal);
+    const card = getPlayerCardEl(pid);
+    if (!card) return;
+    const amtEl = card.querySelector(`[data-amt="${pid}"]`);
+    if (amtEl) animateCashCounter(amtEl, oldVal, newVal, 520);
+    card.classList.toggle('is-negative', newVal < 0);
+    const diff = newVal - oldVal;
+    showFloatingBanner(card, (diff > 0 ? '+₹' : '-₹') + Math.abs(diff), diff > 0 ? '#69f0ae' : '#ff2e3b');
+  };
+  const applyLiveDelta = (pid, delta) => {
+    if (!pid || !delta) return;
+    const cur = liveCash.has(pid) ? liveCash.get(pid) : (getPlayer(state, pid)?.cash ?? 0);
+    applyLiveCash(pid, cur + delta);
+  };
+
+  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice' || e.type === 'tradeResult');
+  let goAlreadyAnimated = false;
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const nextEv = events[i + 1];
+
     if (ev.type === 'dice') {
       await animateDice3D(ev.roll.die1, ev.roll.die2, ev.roll.isDouble);
     } else if (ev.type === 'move') {
-      await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to);
+      await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to, {
+        onPassGo: () => {
+          goAlreadyAnimated = true;
+          const goEl = $('board').querySelector('[data-tid="0"]');
+          const cardEl = getPlayerCardEl(ev.playerId);
+          if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
+          applyLiveDelta(ev.playerId, 200);
+        },
+      });
     } else if (ev.type === 'jailMove') {
       await pawnLayer.hopPath(state, ev.playerId, ev.from, 10, { directJail: true });
     } else if (ev.type === 'card') {
       await animateCardDraw(ev.deck, ev.text);
       await pauseCardForReading(ev.deck, ev.text);
-      await wait(240);
+      await wait(160);
     } else if (ev.type === 'notice') {
-      await showCenterNotice(ev.text, ev.tone || 'info', 1850);
+      // Never stall money flight behind a 1.8s text notice — run them together immediately!
+      const followedByMoney = nextEv && (nextEv.type === 'pay' || nextEv.type === 'cash');
+      if (followedByMoney) {
+        showCenterNotice(ev.text, ev.tone || 'info', 1750, { blocking: false });
+      } else {
+        await showCenterNotice(ev.text, ev.tone || 'info', 1450);
+      }
     } else if (ev.type === 'tradeResult') {
       await showTradeStamp(ev.accepted, `${ev.toName || 'Player'} ${ev.accepted ? 'accepted' : 'denied'} ${ev.fromName || 'offer'}`);
     } else if (ev.type === 'buy') {
       sfx.buy();
       const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
       const owner = getPlayer(state, ev.playerId);
+      if (owner) applyLiveCash(owner.id, owner.cash);
       if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 16);
-      await wait(260);
+      await wait(180);
     } else if (ev.type === 'build') {
       sfx.build();
       const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
+      const builder = getPlayer(state, ev.playerId);
+      if (builder) applyLiveCash(builder.id, builder.cash);
       if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 12);
-      await wait(280);
+      await wait(200);
     } else if (ev.type === 'passGo') {
-      sfx.cash();
-      const goEl = $('board').querySelector('[data-tid="0"]');
-      const cardEl = getPlayerCardEl(ev.playerId);
-      if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
-      await showCenterNotice(`Passed GO! Collected +₹${ev.amount}`, 'good', 1500);
+      if (!goAlreadyAnimated) {
+        sfx.cash();
+        const goEl = $('board').querySelector('[data-tid="0"]');
+        const cardEl = getPlayerCardEl(ev.playerId);
+        if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
+        applyLiveDelta(ev.playerId, ev.amount || 200);
+        await showCenterNotice(`Passed GO! +₹${ev.amount || 200}`, 'good', 1100);
+      }
     } else if (ev.type === 'pay') {
       sfx.pay();
       const fromEl = getPlayerCardEl(ev.playerId);
       const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
       if (fromEl && toEl) animateCashBills(fromEl, toEl, 5);
-      await wait(650);
+      if (ev.amount) {
+        applyLiveDelta(ev.playerId, -ev.amount);
+        if (ev.to) applyLiveDelta(ev.to, ev.amount);
+      } else {
+        const p = getPlayer(state, ev.playerId);
+        if (p) applyLiveCash(p.id, p.cash);
+        if (ev.to) {
+          const toP = getPlayer(state, ev.to);
+          if (toP) applyLiveCash(toP.id, toP.cash);
+        }
+      }
+      await wait(520);
     } else if (ev.type === 'cash') {
       sfx.cash();
       const toEl = getPlayerCardEl(ev.playerId);
       const center = document.querySelector('.center');
       if (center && toEl) animateCashBills(center, toEl, 4);
-      await wait(580);
+      if (ev.amount) applyLiveDelta(ev.playerId, ev.amount);
+      else {
+        const p = getPlayer(state, ev.playerId);
+        if (p) applyLiveCash(p.id, p.cash);
+      }
+      await wait(440);
     }
   }
 
@@ -543,7 +615,7 @@ async function handleEvents(events = [], prevCash = null) {
     launchVictoryConfetti();
   }
 
-  renderGame(prevCash);
+  renderGame(liveCash);
   checkPendingPopups();
   scheduleBotIfNeeded();
 }
@@ -984,7 +1056,7 @@ function showForSaleModal(tileId) {
       </div>
     </div>
     ${peekButtonHTML()}
-  `, '#f07600', 'cream');
+  `, '#f07600', 'cream', { type: 'for_sale', locked: true });
   $('fs-buy').onclick = () => { if (canBuy) { closeModal(); dispatch('BUY'); } };
   $('fs-auc').onclick = () => { closeModal(); dispatch('START_AUCTION'); };
 }
@@ -1097,7 +1169,7 @@ function showAuctionModal() {
       </div>
     ` : `<div style="text-align:center;margin-top:8px;font-weight:800;font-size:12px;color:#334e68;">${autoFoldInfo ? `Skipping ${bidder.name} automatically...` : `Waiting for ${bidder.name}...`}</div>`}
     ${peekButtonHTML()}
-  `, '#f07600', 'cream');
+  `, '#f07600', 'cream', { type: 'auction', locked: true });
 
   if (isMyTurn) {
     const sl = $('auc-slider');
@@ -1179,6 +1251,11 @@ function checkPendingPopups() {
     } catch {}
   }
 
+  // Always auto-close auction modal the instant bidding ends (no manual closing!)
+  if (activeModalType === 'auction' && !state.auction) {
+    closeModal();
+  }
+
   if (state.lastBought) {
     const lb = state.lastBought;
     const buyer = getPlayer(state, lb.playerId);
@@ -1186,16 +1263,23 @@ function checkPendingPopups() {
     const isBuyer = buyer && lb.playerId === myControlledPlayerId() && (state.mode === 'online' || !buyer.isBot);
     if (lb.ts !== lastShownBoughtTs) {
       lastShownBoughtTs = lb.ts;
-      if (isBuyer) {
+      if (lb.fromAuction) {
+        // Auction closed! Never require manually dismissing a popup — just show an auto-fading winner notice
+        if (buyer && tile) {
+          showCenterNotice(`🏆 ${buyer.name} won ${tile.name} for ₹${lb.price}!`, 'good', 2000, { blocking: false });
+        }
+        if (state.mode !== 'online') state.lastBought = null;
+      } else if (isBuyer) {
         showLandBoughtModal(lb);
         return;
+      } else {
+        // Non-buyers & bot purchases get a quick non-blocking notice (no popup to click OK!)
+        if (buyer && tile) {
+          showCenterNotice(`${buyer.name} bought ${tile.name} for ₹${lb.price}`, 'info', 2100, { blocking: false });
+        }
+        if (state.mode !== 'online') state.lastBought = null;
       }
-      // Non-buyers & bot purchases get a quick non-blocking notice (no popup to click OK!)
-      if (buyer && tile) {
-        showCenterNotice(`${buyer.name} bought ${tile.name} for ₹${lb.price}`, 'info', 2100);
-      }
-      if (state.mode !== 'online') state.lastBought = null;
-    } else if (isBuyer) {
+    } else if (isBuyer && !lb.fromAuction) {
       return;
     }
   }

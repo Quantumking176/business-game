@@ -639,7 +639,7 @@ function finishAuction(state) {
       winner.cash -= a.highBid;
       state.properties[a.tileId].owner = winner.id;
       addLog(state, `${winner.name} won ${tile.name} at auction for ₹${a.highBid}!`);
-      state.lastBought = { tileId: a.tileId, playerId: winner.id, price: a.highBid, ts: Date.now() };
+      state.lastBought = { tileId: a.tileId, playerId: winner.id, price: a.highBid, ts: Date.now(), fromAuction: true };
     }
   } else {
     addLog(state, `No one could afford to bid on ${tile.name}.`);

@@ -1,6 +1,6 @@
 {
-  "version": "4.4.0",
-  "build": 11,
+  "version": "4.5.0",
+  "build": 12,
   "released": "2026-12-30",
-  "notes": "Trade modal now shows mini property/station/utility deed cards & cash card instead of plain names, adds animated 👍 Trade Accepted / 👎 Trade Denied stamp directly on the board for everyone, rebalanced brighter-yet-rich daylight board colors (not too dark, not blinding!), and major 60fps performance fix (removed heavy repeating micro-textures, backdrop blur & software drop-shadow animations)."
+  "notes": "Buttery 60fps gravity-parabola piece hopping (zero layout thrash, anticipation squash/stretch, motion trail), instant live cash counter & flying bill animations mid-hop on GO and simultaneously with rent/tax/card notices (no more waiting for the whole turn!), automatic auction window close the instant bidding ends (with auto-fading winner banner for everyone), and smooth GPU-composited pawn rendering."
 }

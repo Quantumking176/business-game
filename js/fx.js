@@ -782,9 +782,12 @@ export class PawnLayer {
   }
 
   /**
-   * Smooth 60fps parabolic hop animation from tile `from` to tile `to`
+   * Fluid 60fps parabolic hop engine:
+   * - Precomputes all tile coordinates once (ZERO layout thrashing mid-hop!)
+   * - True gravity parabola arc (4u(1-u)) with crisp anticipation, lean & landing squash
+   * - Fires onPassGo() the EXACT instant the pawn touches GO so cash flies & rolls up immediately!
    */
-  hopPath(state, playerId, from, to, { directJail = false } = {}) {
+  hopPath(state, playerId, from, to, { directJail = false, onPassGo = null } = {}) {
     return new Promise((resolve) => {
       this.stateRef = state;
       const player = state.players.find((p) => p.id === playerId);
@@ -797,20 +800,21 @@ export class PawnLayer {
       if (directJail) {
         const startPt = this._tileCenter(from, { ...player, inJail: false }, [player.id]);
         const endPt = this._tileCenter(10, { ...player, inJail: true }, [player.id]);
-        const dur = 1080;
+        const dur = 860;
         const t0 = performance.now();
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / dur);
-          const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
           const x = startPt.x + (endPt.x - startPt.x) * ease;
           const y = startPt.y + (endPt.y - startPt.y) * ease;
-          const lift = Math.sin(u * Math.PI) * 76;
-          const tilt = Math.sin(u * Math.PI) * 28;
-          const sc = 1 + Math.sin(u * Math.PI) * 0.45;
+          const arc = 4 * u * (1 - u);
+          const lift = arc * 82;
+          const tilt = Math.sin(u * Math.PI) * 26;
+          const sc = 1 + arc * 0.42;
           entry.wrap.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-          entry.body.style.transform = `translateY(${-lift}px) rotate(${tilt}deg) scale(${sc})`;
-          entry.shadow.style.transform = `scale(${1 - Math.sin(u * Math.PI) * 0.45})`;
-          entry.shadow.style.opacity = String(0.5 - Math.sin(u * Math.PI) * 0.32);
+          entry.body.style.transform = `translate3d(0, ${-lift}px, 0) rotate(${tilt}deg) scale(${sc})`;
+          entry.shadow.style.transform = `scale(${1 - arc * 0.48})`;
+          entry.shadow.style.opacity = String(0.62 - arc * 0.36);
           if (u < 1) {
             requestAnimationFrame(tick);
           } else {
@@ -822,7 +826,7 @@ export class PawnLayer {
             entry.shadow.style.transform = '';
             entry.shadow.style.opacity = '';
             this.syncInstant(state, player.id);
-            setTimeout(resolve, 480);
+            setTimeout(resolve, 360);
           }
         };
         requestAnimationFrame(tick);
@@ -835,78 +839,129 @@ export class PawnLayer {
       const steps = stepDir === 1 ? fwd : bwd;
       if (steps <= 0 || steps > 40) return resolve();
 
-      // Slower, crisp, readable tile-by-tile hops
-      const stepMs = steps > 14 ? 135 : steps > 8 ? 205 : 265;
-      let curr = from;
+      // Precompute exact path points once (zero layout reflow during animation!)
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const tid = (from + i * stepDir + 40) % 40;
+        pts.push({ tid, ...this._tileCenter(tid, { ...player, inJail: false }, [player.id]) });
+      }
+
+      const hopDur = steps > 14 ? 118 : steps > 8 ? 168 : 215;
+      const hopH = steps > 12 ? 22 : 30;
       let stepIdx = 0;
+      let segStart = performance.now();
+      let pauseUntil = 0;
+      let lastTrail = 0;
 
-      const doHop = () => {
-        const next = (curr + stepDir + 40) % 40;
-        const p0 = this._tileCenter(curr, { ...player, inJail: false }, [player.id]);
-        const p1 = this._tileCenter(next, { ...player, inJail: false }, [player.id]);
-        const dirSign = p1.x >= p0.x ? 1 : -1;
-        const hopH = steps > 12 ? 20 : 28;
-        const t0 = performance.now();
-
-        const anim = (now) => {
-          const u = Math.min(1, (now - t0) / stepMs);
-          const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-          const x = p0.x + (p1.x - p0.x) * ease;
-          const y = p0.y + (p1.y - p0.y) * ease;
-          const arc = Math.sin(u * Math.PI);
-          const lift = arc * hopH;
-          const scX = u > 0.88 ? 1 + (u - 0.88) * 1.4 : 1 + arc * 0.16;
-          const scY = u > 0.88 ? 1 - (u - 0.88) * 1.2 : 1 + arc * 0.24;
-          const rot = Math.sin(u * Math.PI) * 10 * dirSign;
-
-          entry.wrap.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-          entry.body.style.transform = `translateY(${-lift}px) rotate(${rot}deg) scale(${scX}, ${scY})`;
-          entry.shadow.style.transform = `scale(${1 - arc * 0.42})`;
-          entry.shadow.style.opacity = String(0.5 - arc * 0.28);
-
-          if (u < 1) {
-            requestAnimationFrame(anim);
-          } else {
-            curr = next;
-            stepIdx++;
-            sfx.step(stepIdx);
-            this._spawnRipple(p1.x, p1.y, stepIdx === steps ? player.color : 'rgba(255,255,255,0.92)');
-
-            // Celebrate passing GO mid-hop with a clear readable pause!
-            const hitGo = next === 0 && stepDir === 1;
-            if (hitGo) {
-              const goEl = this.board.querySelector('[data-tid="0"]');
-              if (goEl) {
-                sfx.cash();
-                showFloatingBanner(goEl, '+₹200 GO!', '#69f0ae');
-                burstParticles(goEl, ['#ffeb3b', '#69f0ae', '#ffffff'], 16);
-              }
-            }
-
-            if (stepIdx >= steps) {
-              // Final squash-and-settle landing bounce + readable pause
-              entry.body.animate([
-                { transform: 'translateY(0) scale(1.22, 0.80)' },
-                { transform: 'translateY(-6px) scale(0.95, 1.08)' },
-                { transform: 'translateY(0) scale(1, 1)' },
-              ], { duration: 300, easing: 'ease-out' });
-              entry.body.style.transform = '';
-              entry.shadow.style.transform = '';
-              entry.shadow.style.opacity = '';
-              pulseTile(this.board, to, player.color);
-              setTimeout(() => {
-                this.syncInstant(state, player.id);
-                resolve();
-              }, 480);
-            } else {
-              setTimeout(doHop, hitGo ? 460 : 55);
-            }
-          }
-        };
-        requestAnimationFrame(anim);
+      const spawnTrail = (x, y) => {
+        const d = document.createElement('div');
+        d.className = 'hop-trail';
+        d.style.left = `${x}px`;
+        d.style.top = `${y}px`;
+        d.style.background = player.color;
+        this.overlay.appendChild(d);
+        setTimeout(() => d.remove(), 260);
       };
 
-      doHop();
+      const frame = (now) => {
+        if (pauseUntil > 0) {
+          if (now < pauseUntil) {
+            requestAnimationFrame(frame);
+            return;
+          }
+          pauseUntil = 0;
+          segStart = now;
+        }
+
+        const p0 = pts[stepIdx];
+        const p1 = pts[stepIdx + 1];
+        const u = Math.min(1, (now - segStart) / hopDur);
+
+        // Smooth horizontal progress + snappy parabolic vertical bounce
+        const easeX = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const x = p0.x + (p1.x - p0.x) * easeX;
+        const y = p0.y + (p1.y - p0.y) * easeX;
+        const arc = 4 * u * (1 - u); // crisp gravity parabola 0 -> 1 -> 0
+        const lift = arc * hopH;
+
+        const dx = p1.x - p0.x;
+        const dirSign = Math.abs(dx) < 2 ? (stepIdx % 2 === 0 ? 1 : -1) : (dx > 0 ? 1 : -1);
+
+        // Anticipation squash at start, airy stretch at mid-hop, crisp cushion on touchdown
+        let scX = 1;
+        let scY = 1;
+        if (u < 0.14) {
+          const t = u / 0.14;
+          scX = 1.12 - t * 0.22;
+          scY = 0.88 + t * 0.28;
+        } else if (u > 0.84) {
+          const t = (u - 0.84) / 0.16;
+          scX = 0.94 + t * 0.26;
+          scY = 1.08 - t * 0.26;
+        } else {
+          scX = 0.92 + arc * 0.08;
+          scY = 1.12 - arc * 0.04;
+        }
+        const tilt = Math.sin(u * Math.PI) * 11 * dirSign;
+
+        entry.wrap.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        entry.body.style.transform = `translate3d(0, ${-lift}px, 0) rotate(${tilt}deg) scale(${scX}, ${scY})`;
+        entry.shadow.style.transform = `scale(${1 - arc * 0.45})`;
+        entry.shadow.style.opacity = String(0.62 - arc * 0.34);
+
+        if (u > 0.25 && u < 0.78 && now - lastTrail > 65) {
+          lastTrail = now;
+          spawnTrail(x, y - lift * 0.35);
+        }
+
+        if (u < 1) {
+          requestAnimationFrame(frame);
+          return;
+        }
+
+        // Touchdown on tile p1!
+        stepIdx += 1;
+        sfx.step(stepIdx);
+        const isLast = stepIdx >= steps;
+        this._spawnRipple(p1.x, p1.y, isLast ? player.color : 'rgba(255,255,255,0.88)');
+
+        // Fire GO money fly & counter roll IMMEDIATELY mid-hop!
+        const hitGo = p1.tid === 0 && stepDir === 1;
+        if (hitGo) {
+          const goEl = this.board.querySelector('[data-tid="0"]');
+          if (goEl) {
+            sfx.cash();
+            showFloatingBanner(goEl, '+₹200 GO!', '#69f0ae');
+            burstParticles(goEl, ['#ffeb3b', '#69f0ae', '#ffffff'], 16);
+          }
+          if (typeof onPassGo === 'function') onPassGo();
+        }
+
+        if (isLast) {
+          // Crisp final landing bounce + settle
+          entry.body.style.transform = '';
+          entry.shadow.style.transform = '';
+          entry.shadow.style.opacity = '';
+          entry.body.animate([
+            { transform: 'translate3d(0, 0, 0) scale(1.24, 0.78)' },
+            { transform: 'translate3d(0, -10px, 0) scale(0.94, 1.08)', offset: 0.45 },
+            { transform: 'translate3d(0, 1px, 0) scale(1.04, 0.96)', offset: 0.75 },
+            { transform: 'translate3d(0, 0, 0) scale(1, 1)' },
+          ], { duration: 320, easing: 'ease-out' });
+          pulseTile(this.board, to, player.color);
+          setTimeout(() => {
+            this.syncInstant(state, player.id);
+            resolve();
+          }, 290);
+        } else {
+          // Continuous buttery rhythm (brief celebration pause only when passing GO!)
+          segStart = now;
+          if (hitGo) pauseUntil = now + 260;
+          requestAnimationFrame(frame);
+        }
+      };
+
+      requestAnimationFrame(frame);
     });
   }
 }
@@ -1016,7 +1071,7 @@ export function showFloatingBanner(anchorEl, text, color = '#69f0ae') {
 /**
  * Prominent readable center-board pill notice for rent, tax, jail, and card results
  */
-export function showCenterNotice(text, tone = 'info', duration = 1750) {
+export function showCenterNotice(text, tone = 'info', duration = 1750, { blocking = true } = {}) {
   return new Promise((resolve) => {
     document.querySelectorAll('.center-notice').forEach((n) => n.remove());
     const anchor = document.querySelector('.center') || document.body;
@@ -1036,8 +1091,9 @@ export function showCenterNotice(text, tone = 'info', duration = 1750) {
     ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
     anim.finished.catch(() => {}).then(() => {
       el.remove();
-      resolve();
+      if (blocking) resolve();
     });
+    if (!blocking) resolve();
   });
 }
 

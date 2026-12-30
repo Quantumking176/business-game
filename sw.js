@@ -1,5 +1,5 @@
 // Service Worker — network-first for instant OTA updates, cache fallback for offline play
-const CACHE_NAME = 'biz-game-v9';
+const CACHE_NAME = 'biz-game-v10';
 const CORE = [
   './',
   './index.html',
