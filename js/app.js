@@ -7,6 +7,7 @@ import {
   performBuy,
   performPassBuy,
   startAuction,
+  needsAuctionAutoFold,
   placeAuctionBid,
   foldAuction,
   performBuild,
@@ -47,6 +48,7 @@ import {
   launchVictoryConfetti,
 } from './fx.js';
 import { NetManager } from './net.js';
+import { fairInt } from './rng.js';
 import { sfx } from './sound.js';
 import { checkForUpdate, applyUpdate, fetchLocalManifest, isAndroidApp } from './updater.js';
 
@@ -164,20 +166,67 @@ function flashSavedBadge() {
   savedBadgeTimer = setTimeout(() => { el.textContent = ''; }, 1800);
 }
 
+let peekCleanup = null;
+function attachPeekHandler(btn) {
+  if (peekCleanup) { peekCleanup(); peekCleanup = null; }
+  if (!btn) return;
+  const overlay = $('modal-overlay');
+  const pill = $('peek-pill');
+  const startPeek = (e) => {
+    e.preventDefault();
+    overlay.classList.add('peeking');
+    pill?.classList.remove('hidden');
+  };
+  const endPeek = () => {
+    overlay.classList.remove('peeking');
+    pill?.classList.add('hidden');
+  };
+  btn.addEventListener('pointerdown', startPeek);
+  btn.addEventListener('touchstart', startPeek, { passive: false });
+  window.addEventListener('pointerup', endPeek);
+  window.addEventListener('pointercancel', endPeek);
+  window.addEventListener('touchend', endPeek);
+  window.addEventListener('touchcancel', endPeek);
+  window.addEventListener('blur', endPeek);
+  peekCleanup = () => {
+    endPeek();
+    btn.removeEventListener('pointerdown', startPeek);
+    btn.removeEventListener('touchstart', startPeek);
+    window.removeEventListener('pointerup', endPeek);
+    window.removeEventListener('pointercancel', endPeek);
+    window.removeEventListener('touchend', endPeek);
+    window.removeEventListener('touchcancel', endPeek);
+    window.removeEventListener('blur', endPeek);
+  };
+}
+
+function peekButtonHTML() {
+  return `<button type="button" class="peek-btn" id="btn-peek-map">👁 HOLD TO VIEW MAP</button>`;
+}
+
 function openModal(html, borderColor = '#ef6c00', extraClass = '') {
+  if (peekCleanup) { peekCleanup(); peekCleanup = null; }
   const box = $('modal-box');
   box.className = 'modal-box' + (extraClass ? ' ' + extraClass : '');
   box.style.borderColor = borderColor;
   box.innerHTML = html;
-  $('modal-overlay').classList.remove('hidden');
+  $('modal-overlay').classList.remove('hidden', 'peeking');
+  const peekBtn = $('btn-peek-map');
+  if (peekBtn) attachPeekHandler(peekBtn);
 }
 
 function closeModal() {
+  if (peekCleanup) { peekCleanup(); peekCleanup = null; }
+  $('modal-overlay').classList.remove('peeking');
   $('modal-overlay').classList.add('hidden');
+  $('peek-pill')?.classList.add('hidden');
 }
 
 $('modal-overlay').addEventListener('click', (e) => {
-  if (e.target === $('modal-overlay')) closeModal();
+  if (e.target === $('modal-overlay') && !$('modal-overlay').classList.contains('peeking')) {
+    if (state?.phase === 'auction' || (state?.phase === 'buy' && state?.pendingBuy != null)) return;
+    closeModal();
+  }
 });
 
 function myControlledPlayerId() {
@@ -230,6 +279,15 @@ function handleIntent(actorId, action, payload = {}) {
   } else if (action === 'AUCTION_FOLD') {
     const hadAuc = state.auction;
     foldAuction(state, actorId);
+    if (hadAuc && !state.auction && state.lastBought) {
+      events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
+    }
+  } else if (action === 'AUCTION_AUTO_FOLD') {
+    const af = needsAuctionAutoFold(state);
+    if (!af || af.player.id !== actorId) return;
+    const hadAuc = state.auction;
+    foldAuction(state, actorId, { auto: true, reason: af.reason });
+    events.push({ type: 'notice', text: `${af.player.name} auto-folded (${af.reason})`, tone: 'bad' });
     if (hadAuc && !state.auction && state.lastBought) {
       events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
     }
@@ -512,14 +570,14 @@ function renderGame(prevCashMap = null) {
         bar.className = 'owner-bar';
         el.appendChild(bar);
       }
-      bar.style.background = owner?.color || '#000';
+      bar.style.background = owner?.color || '#164273';
       if (!prop.houses) {
         if (!flag) {
           flag = document.createElement('div');
           flag.className = 'owner-flag';
           el.appendChild(flag);
         }
-        flag.style.background = owner?.color || '#000';
+        flag.style.background = owner?.color || '#164273';
       } else {
         flag?.remove();
       }
@@ -784,6 +842,7 @@ function showForSaleModal(tileId) {
         <button class="auc-btn red" id="fs-auc">AUCTION</button>
       </div>
     </div>
+    ${peekButtonHTML()}
   `, '#f07600', 'cream');
   $('fs-buy').onclick = () => { if (canBuy) { closeModal(); dispatch('BUY'); } };
   $('fs-auc').onclick = () => { closeModal(); dispatch('START_AUCTION'); };
@@ -823,40 +882,137 @@ function showAuctionModal() {
   const bidderId = a.activeIds[a.bidderIdx];
   const bidder = getPlayer(state, bidderId);
   if (!bidder) return;
-  const minBid = Math.min(bidder.cash, a.highBid + 1);
-  const canBid = bidder.cash > a.highBid;
-  const isMyTurn = state.mode === 'online' ? bidder.id === net.myPlayerId : !bidder.isBot;
+  const minBid = a.highBid + 1;
+  const canBid = bidder.cash >= minBid;
+  const autoFoldInfo = needsAuctionAutoFold(state);
+  const isSoleLeft = a.activeIds.length === 1 && !a.highBidderId;
+  const isMyTurn = canBid && (state.mode === 'online' ? bidder.id === net.myPlayerId : !bidder.isBot);
 
   const histHtml = a.history.length
-    ? a.history.map((h, i) => `<div class="bid-pill ${i === 0 ? 'top' : ''}" ${i === 0 ? `style="background:${h.color}"` : ''}>${h.name} : ₹ ${h.amount}</div>`).join('')
+    ? a.history.map((h, i) => {
+        if (h.folded) {
+          return `<div class="bid-pill folded">${h.name}: ${h.auto ? 'AUTO-FOLD' : 'FOLDED'}${h.reason ? ` (${h.reason})` : ''}</div>`;
+        }
+        const isTop = h.playerId === a.highBidderId && h.amount === a.highBid;
+        return `<div class="bid-pill ${isTop || i === 0 ? 'top' : ''}" ${isTop ? `style="background:${h.color}"` : ''}>${h.name} : ₹ ${h.amount}</div>`;
+      }).join('')
     : '<div class="bid-pill">No bids yet</div>';
+
+  const statusBanner = autoFoldInfo
+    ? `<div class="autofold-banner">⚠ <b>${bidder.name}</b> auto-folding: ${autoFoldInfo.reason}</div>`
+    : isSoleLeft && canBid
+      ? `<div class="sole-bid-banner">Last bidder! Place 1 bid (min ₹${minBid}) to win.</div>`
+      : '';
 
   openModal(`
     <div class="modal-title">AUCTION</div>
     <div class="popup-split" style="align-items:start;">
       ${buildMiniDeedHTML(a.tileId, true)}
       <div class="popup-side">
-        <div style="font-size:12px;font-weight:900;color:${bidder.color}">${bidder.name} <span style="font-weight:700;color:#666">is bidding...</span></div>
+        <div style="font-size:12px;font-weight:900;color:${bidder.color}">${bidder.name} <span style="font-weight:700;color:#475569">${autoFoldInfo ? 'auto-folding...' : 'is bidding...'}</span></div>
+        <div style="font-size:10.5px;font-weight:800;color:#1e4f85;">Cash: <span style="color:${bidder.cash <= 0 ? '#d32f2f' : '#138a09'}">${bidder.cash < 0 ? '-₹' + Math.abs(bidder.cash) : '₹' + bidder.cash}</span> · High: ₹${a.highBid}</div>
         <div class="bid-hist">${histHtml}</div>
       </div>
     </div>
+    ${statusBanner}
     ${isMyTurn ? `
       <div class="bid-controls">
-        <div class="bid-amount-box" id="auc-val">₹ ${minBid}</div>
-        <input type="range" class="bid-slider" id="auc-slider" min="${minBid}" max="${Math.max(minBid, bidder.cash)}" value="${minBid}" ${canBid ? '' : 'disabled'} />
+        <div class="bid-input-row">
+          <span class="bid-rs">₹</span>
+          <input type="number" class="bid-num-input" id="auc-num" inputmode="numeric" min="${minBid}" max="${bidder.cash}" value="${minBid}" aria-label="Bid amount" />
+          <span class="bid-range-hint" id="auc-hint">Min ₹${minBid} · Max ₹${bidder.cash}</span>
+        </div>
+        <input type="range" class="bid-slider" id="auc-slider" min="${minBid}" max="${bidder.cash}" value="${minBid}" />
+        <div class="bid-quick-row">
+          <button type="button" class="bid-chip" data-add="1">+1</button>
+          <button type="button" class="bid-chip" data-add="10">+10</button>
+          <button type="button" class="bid-chip" data-add="50">+50</button>
+          <button type="button" class="bid-chip" data-add="100">+100</button>
+          <button type="button" class="bid-chip max" data-set="${bidder.cash}">MAX</button>
+        </div>
+        <div class="num-keypad" id="auc-keypad">
+          <button type="button" class="kp-btn" data-kp="1">1</button>
+          <button type="button" class="kp-btn" data-kp="2">2</button>
+          <button type="button" class="kp-btn" data-kp="3">3</button>
+          <button type="button" class="kp-btn" data-kp="4">4</button>
+          <button type="button" class="kp-btn" data-kp="5">5</button>
+          <button type="button" class="kp-btn" data-kp="6">6</button>
+          <button type="button" class="kp-btn" data-kp="7">7</button>
+          <button type="button" class="kp-btn" data-kp="8">8</button>
+          <button type="button" class="kp-btn" data-kp="9">9</button>
+          <button type="button" class="kp-btn util" data-kp="C">C</button>
+          <button type="button" class="kp-btn" data-kp="0">0</button>
+          <button type="button" class="kp-btn util" data-kp="BS">⌫</button>
+        </div>
         <div class="bid-btns">
-          <button class="auc-btn buy" id="auc-bid" ${canBid ? '' : 'disabled style="opacity:0.5"'}>BID</button>
+          <button class="auc-btn buy" id="auc-bid">BID ₹${minBid}</button>
           <button class="auc-btn red" id="auc-fold">FOLD</button>
         </div>
       </div>
-    ` : `<div style="text-align:center;margin-top:10px;font-weight:800;font-size:12px;color:#555;">Waiting for ${bidder.name}...</div>`}
+    ` : `<div style="text-align:center;margin-top:8px;font-weight:800;font-size:12px;color:#334e68;">${autoFoldInfo ? `Skipping ${bidder.name} automatically...` : `Waiting for ${bidder.name}...`}</div>`}
+    ${peekButtonHTML()}
   `, '#f07600', 'cream');
 
   if (isMyTurn) {
     const sl = $('auc-slider');
-    sl.oninput = () => { $('auc-val').textContent = '₹ ' + sl.value; };
-    $('auc-bid').onclick = () => {
-      const amt = Number(sl.value);
+    const num = $('auc-num');
+    const bidBtn = $('auc-bid');
+    const hint = $('auc-hint');
+    let untouched = true;
+
+    const syncUI = (rawVal, fromSlider = false) => {
+      const parsed = Math.floor(Number(rawVal));
+      const valid = Number.isFinite(parsed) && parsed >= minBid && parsed <= bidder.cash;
+      if (fromSlider) num.value = String(parsed);
+      else if (valid) sl.value = String(parsed);
+      bidBtn.textContent = valid ? `BID ₹${parsed}` : `BID`;
+      bidBtn.disabled = !valid;
+      bidBtn.style.opacity = valid ? '1' : '0.5';
+      hint.textContent = valid
+        ? `Min ₹${minBid} · Max ₹${bidder.cash}`
+        : (parsed > bidder.cash ? `Over cash (max ₹${bidder.cash})` : `Enter ₹${minBid}–₹${bidder.cash}`);
+      hint.style.color = valid ? '#1e4f85' : '#c62828';
+    };
+
+    sl.oninput = () => { untouched = false; syncUI(sl.value, true); };
+    num.oninput = () => { untouched = false; syncUI(num.value, false); };
+
+    document.querySelectorAll('.bid-chip').forEach((chip) => {
+      chip.onclick = () => {
+        sfx.click();
+        untouched = false;
+        let next = chip.dataset.set
+          ? Number(chip.dataset.set)
+          : Math.max(minBid - 1, Number(num.value) || minBid - 1) + Number(chip.dataset.add);
+        next = Math.max(minBid, Math.min(bidder.cash, Math.floor(next)));
+        num.value = String(next);
+        sl.value = String(next);
+        syncUI(next, true);
+      };
+    });
+
+    document.querySelectorAll('[data-kp]').forEach((k) => {
+      k.onclick = () => {
+        sfx.click();
+        const key = k.dataset.kp;
+        let cur = untouched ? '' : String(num.value || '').replace(/\D/g, '');
+        if (key === 'C') { cur = ''; untouched = false; }
+        else if (key === 'BS') { cur = cur.slice(0, -1); untouched = false; }
+        else {
+          if (cur.length < 6) cur += key;
+          untouched = false;
+        }
+        num.value = cur;
+        syncUI(cur === '' ? 0 : cur, false);
+      };
+    });
+
+    bidBtn.onclick = () => {
+      const amt = Math.floor(Number(num.value));
+      if (!Number.isFinite(amt) || amt < minBid || amt > bidder.cash) {
+        toast(`Enter a bid between ₹${minBid} and ₹${bidder.cash}`);
+        return;
+      }
       if (state.mode === 'online' && !net.isHost) net.sendAction('AUCTION_BID', { amount: amt });
       else handleIntent(bidder.id, 'AUCTION_BID', { amount: amt });
     };
@@ -1065,6 +1221,7 @@ function showTradeModal() {
         </div>
       </div>
       <button class="big-btn green" id="tr-send" style="margin-top:6px;">SEND OFFER</button>
+      ${peekButtonHTML()}
       <button class="modal-close" id="m-close">CANCEL</button>
     `, '#e65100', 'cream');
 
@@ -1127,6 +1284,7 @@ function showIncomingTradeModal(tr) {
       <button class="big-btn green" id="tr-yes">ACCEPT</button>
       <button class="big-btn red" id="tr-no">DECLINE</button>
     </div>
+    ${peekButtonHTML()}
   `, '#1565c0', 'cream');
   $('tr-yes').onclick = () => { closeModal(); handleOrSendTradeResp(tr.toId, true); };
   $('tr-no').onclick = () => { closeModal(); handleOrSendTradeResp(tr.toId, false); };
@@ -1245,25 +1403,63 @@ async function silentUpdateCheck() {
 // ===== FAIR BOT AI (exact same crypto-RNG dice — ZERO bias, relaxed readable pacing!) =====
 function scheduleBotIfNeeded() {
   clearTimeout(botTimer);
-  if (!state || isAnimating || state.phase === 'gameover' || state.mode === 'online') return;
+  if (!state || isAnimating || state.phase === 'gameover') return;
+  if (state.mode === 'online' && !net.isHost) return;
 
   if (state.phase === 'auction' && state.auction) {
     const a = state.auction;
+    const af = needsAuctionAutoFold(state);
+    if (af) {
+      // Automatically fold anyone who cannot afford the next minimum bid — after a readable pause!
+      botTimer = setTimeout(() => {
+        if (!state?.auction) return;
+        const stillAf = needsAuctionAutoFold(state);
+        if (stillAf && stillAf.player.id === af.player.id) {
+          handleIntent(af.player.id, 'AUCTION_AUTO_FOLD');
+        }
+      }, 1450);
+      return;
+    }
+    if (state.mode === 'online') return;
     const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
     if (!bidder || !bidder.isBot) return;
     const tile = TILES[a.tileId];
     botTimer = setTimeout(() => {
       if (!state?.auction) return;
-      const maxWilling = Math.min(bidder.cash, Math.floor(tile.price * 1.15));
-      if (a.highBid + 5 <= maxWilling && bidder.cash > a.highBid) {
-        const nextBid = Math.min(maxWilling, a.highBid + Math.max(1, Math.floor(tile.price * 0.08)));
+      // Never bid against self!
+      if (a.highBidderId === bidder.id) return;
+      const otherCanBid = a.activeIds.some((id) => {
+        if (id === bidder.id) return false;
+        const op = getPlayer(state, id);
+        return op && op.cash >= a.highBid + 1;
+      });
+      // Opening bid when no one else can afford: take it cleanly with 1 tiny bid!
+      if (a.highBid === 0 && !otherCanBid) {
+        const cheap = Math.min(bidder.cash, Math.max(1, Math.min(10, Math.floor(tile.price * 0.1))));
+        handleIntent(bidder.id, 'AUCTION_BID', { amount: cheap });
+        return;
+      }
+      // Fair CSPRNG-varied max willingness (never bids blindly down to ₹0 against nobody)
+      const pct = 70 + fairInt(43).value; // 70%–112%
+      const maxWilling = Math.min(bidder.cash, Math.floor((tile.price * pct) / 100));
+      if (a.highBid === 0) {
+        const openPct = 15 + fairInt(16).value; // 15%–30%
+        const opener = Math.max(1, Math.min(bidder.cash, Math.floor((tile.price * openPct) / 100)));
+        handleIntent(bidder.id, 'AUCTION_BID', { amount: opener });
+        return;
+      }
+      const step = 5 + fairInt(Math.max(6, Math.floor(tile.price * 0.08))).value;
+      const nextBid = Math.min(bidder.cash, a.highBid + step);
+      if (nextBid <= maxWilling && nextBid > a.highBid) {
         handleIntent(bidder.id, 'AUCTION_BID', { amount: nextBid });
       } else {
         handleIntent(bidder.id, 'AUCTION_FOLD');
       }
-    }, 1300);
+    }, 1350);
     return;
   }
+
+  if (state.mode === 'online') return;
 
   const cp = currentPlayer(state);
   if (!cp || !cp.isBot || cp.bankrupt) return;
@@ -1495,9 +1691,10 @@ $('btn-copy-code').onclick = () => {
 
 $('btn-join-room').onclick = async () => {
   const name = $('online-name').value.trim() || localProfileName;
-  const code = $('join-code-input').value.trim();
+  const code = $('join-code-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^QKBIZ(?=[A-Z0-9]{4,})/, '');
   if (code.length < 4) return toast('Enter a valid room code');
-  $('online-status').textContent = `Connecting to ${code.toUpperCase()}...`;
+  $('join-code-input').value = code;
+  $('online-status').textContent = `Connecting to ${code}...`;
   try {
     await net.joinRoom(code, name);
   } catch (err) {

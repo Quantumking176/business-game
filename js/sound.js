@@ -71,15 +71,15 @@ class SoundFX {
   }
 
   dice() {
-    // Longer realistic throw rattle + bouncing wooden clacks matching 1.42s roll
-    this.noiseBurst(0.055, 880, 0.14, 0.03);
-    this.noiseBurst(0.04, 1280, 0.11, 0.16);
-    this.noiseBurst(0.045, 1060, 0.13, 0.34);
-    this.noiseBurst(0.035, 1460, 0.1, 0.56);
-    this.noiseBurst(0.042, 1220, 0.12, 0.78);
-    this.noiseBurst(0.032, 1420, 0.09, 1.0);
-    this.noiseBurst(0.028, 1580, 0.07, 1.18);
-    this.noiseBurst(0.024, 1700, 0.06, 1.32);
+    // Crisp wooden throw rattle synced with 1.48s multi-bounce physics (0.36, 0.62, 0.81, 0.94)
+    this.noiseBurst(0.055, 920, 0.14, 0.04);
+    this.noiseBurst(0.04, 1260, 0.11, 0.16);
+    this.noiseBurst(0.05, 860, 0.15, 0.52);   // Bounce 1 impact
+    this.noiseBurst(0.036, 1340, 0.12, 0.57);
+    this.noiseBurst(0.042, 1020, 0.13, 0.91); // Bounce 2 impact
+    this.noiseBurst(0.03, 1480, 0.09, 0.96);
+    this.noiseBurst(0.032, 1180, 0.1, 1.19);  // Micro-hop 3
+    this.noiseBurst(0.024, 1520, 0.07, 1.38); // Final settle click
   }
 
   step(idx = 0) {

@@ -1,6 +1,6 @@
 {
-  "version": "4.0.0",
-  "build": 7,
+  "version": "4.1.0",
+  "build": 8,
   "released": "2026-12-30",
-  "notes": "Rich 3D shadows & glossy highlights everywhere (board, tiles, lawn, decks, buttons, player cards, modals, pawns, dice, buildings), slower readable animations & action banners, exact 13 random Chance/Chest cards (including random city CSPRNG moves), 3-option Jail (₹100 fine, free card, roll double x3 auto-₹100), and full negative cash recovery system (red negative balance; must reach ₹0+ to play next turn)."
+  "notes": "Fixed online room codes (replaced PeerJS WebRTC with reliable TLS MQTT-over-WSS relay with dual-server fallback so Jio/Airtel/4G/5G/WiFi phones connect cleanly & survive app switching), rich dark 3D shadows across the game, upgraded smooth physics 3D dice roll (zero snap, zero shadow clipping), fixed auction self-bidding bug with visible auto-fold, added manual numeric keypad + input for bidding, and added Hold-to-View-Map on Auction, For Sale & Trade."
 }

@@ -524,19 +524,25 @@ export function startAuction(state) {
   if (state.phase !== 'buy' || state.pendingBuy == null) return false;
   const tileId = state.pendingBuy;
   const tile = TILES[tileId];
-  const eligible = state.players.filter((p) => !p.bankrupt && p.cash > 0).map((p) => p.id);
-  if (eligible.length === 0) {
+  // Include ALL non-bankrupt players in turn order so everyone gets a visible turn/auto-fold
+  const n = state.players.length;
+  const activeIds = [];
+  for (let i = 0; i < n; i++) {
+    const p = state.players[(state.currentIdx + i) % n];
+    if (p && !p.bankrupt) activeIds.push(p.id);
+  }
+  if (activeIds.length === 0) {
     state.pendingBuy = null;
     state.phase = state.lastDice?.isDouble && !currentPlayer(state).inJail ? 'roll' : 'end';
     return false;
   }
-  const startIdx = Math.max(0, eligible.indexOf(currentPlayer(state).id));
   state.pendingBuy = null;
   state.phase = 'auction';
   state.auction = {
     tileId,
-    activeIds: eligible,
-    bidderIdx: startIdx,
+    activeIds,
+    foldedIds: [],
+    bidderIdx: 0,
     highBid: 0,
     highBidderId: null,
     history: [],
@@ -545,34 +551,76 @@ export function startAuction(state) {
   return true;
 }
 
+export function needsAuctionAutoFold(state) {
+  const a = state?.auction;
+  if (state?.phase !== 'auction' || !a || !a.activeIds.length) return null;
+  const bidderId = a.activeIds[a.bidderIdx];
+  const player = getPlayer(state, bidderId);
+  if (!player) return null;
+  const minBid = a.highBid + 1;
+  if (player.cash < minBid) {
+    const reason = player.cash <= 0
+      ? `cash ₹${player.cash} < ₹${minBid}`
+      : `max ₹${player.cash} < ₹${minBid}`;
+    return { player, minBid, reason };
+  }
+  return null;
+}
+
 export function placeAuctionBid(state, playerId, amount) {
   const a = state.auction;
   if (state.phase !== 'auction' || !a) return false;
   if (a.activeIds[a.bidderIdx] !== playerId) return false;
+  // Never allow a player to bid against themselves
+  if (a.highBidderId === playerId) {
+    if (a.activeIds.length === 1) finishAuction(state);
+    return false;
+  }
   const player = getPlayer(state, playerId);
   const bid = Math.floor(Number(amount));
-  if (!player || bid <= a.highBid || bid > player.cash) return false;
+  if (!player || !Number.isFinite(bid) || bid <= a.highBid || bid > player.cash) return false;
 
   a.highBid = bid;
   a.highBidderId = playerId;
   a.history.unshift({ playerId, name: player.name, color: player.color, amount: bid });
-  if (a.history.length > 6) a.history.pop();
+  if (a.history.length > 8) a.history.pop();
+  addLog(state, `${player.name} bid ₹${bid} on ${TILES[a.tileId].name}.`);
+
+  // If this player is the sole remaining active bidder, end immediately after 1 bid!
+  if (a.activeIds.length === 1) {
+    finishAuction(state);
+    return true;
+  }
   a.bidderIdx = (a.bidderIdx + 1) % a.activeIds.length;
   return true;
 }
 
-export function foldAuction(state, playerId) {
+export function foldAuction(state, playerId, { auto = false, reason = '' } = {}) {
   const a = state.auction;
   if (state.phase !== 'auction' || !a) return false;
   const pos = a.activeIds.indexOf(playerId);
   if (pos === -1 || pos !== a.bidderIdx) return false;
+  const player = getPlayer(state, playerId);
 
   a.activeIds.splice(pos, 1);
+  if (!a.foldedIds) a.foldedIds = [];
+  a.foldedIds.push(playerId);
+  a.history.unshift({
+    playerId,
+    name: player?.name || 'Player',
+    color: player?.color || '#b71c1c',
+    folded: true,
+    auto: !!auto,
+    reason: reason || (auto ? 'Insufficient cash' : 'Folded'),
+  });
+  if (a.history.length > 8) a.history.pop();
+  addLog(state, `${player?.name || 'Player'} ${auto ? `auto-folded (${reason})` : 'folded'} in auction.`);
+
   if (a.activeIds.length === 0) {
     finishAuction(state);
     return true;
   }
-  if (a.activeIds.length === 1 && a.highBidderId) {
+  if (a.activeIds.length === 1 && a.highBidderId && a.activeIds[0] === a.highBidderId) {
     finishAuction(state);
     return true;
   }
@@ -592,7 +640,7 @@ function finishAuction(state) {
       state.lastBought = { tileId: a.tileId, playerId: winner.id, price: a.highBid, ts: Date.now() };
     }
   } else {
-    addLog(state, `No bids for ${tile.name}.`);
+    addLog(state, `No one could afford to bid on ${tile.name}.`);
   }
   state.auction = null;
   const cp = currentPlayer(state);

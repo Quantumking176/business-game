@@ -3,9 +3,12 @@
 const UINT32_RANGE = 0x100000000; // 2^32
 
 export function cryptoRandomUint32() {
-  if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+  const c = (typeof globalThis !== 'undefined' && globalThis.crypto)
+    ? globalThis.crypto
+    : (typeof window !== 'undefined' ? window.crypto : null);
+  if (c && typeof c.getRandomValues === 'function') {
     const arr = new Uint32Array(1);
-    window.crypto.getRandomValues(arr);
+    c.getRandomValues(arr);
     return arr[0];
   }
   // Fallback (should never happen on modern Android WebView / browsers)

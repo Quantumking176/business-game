@@ -172,8 +172,8 @@ export function makeHomeHeroSVG() {
         <stop offset="0%" stop-color="#ffca28"/>
         <stop offset="100%" stop-color="#f59e00"/>
       </linearGradient>
-      <filter id="heroShadow" x="-15%" y="-15%" width="130%" height="140%">
-        <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0b4685" flood-opacity="0.45"/>
+      <filter id="heroShadow" x="-15%" y="-15%" width="130%" height="145%">
+        <feDropShadow dx="0" dy="9" stdDeviation="6.5" flood-color="#050a14" flood-opacity="0.6"/>
       </filter>
     </defs>
 
@@ -394,7 +394,7 @@ export function makePawnSVG(color = '#e53935', cls = 'pawn-ico') {
         <stop offset="100%" stop-color="${color}" stop-opacity="0.92"/>
       </radialGradient>
     </defs>
-    <ellipse cx="14" cy="34.5" rx="10.2" ry="2.6" fill="rgba(20,75,140,0.28)"/>
+    <ellipse cx="14" cy="34.5" rx="10.2" ry="2.8" fill="rgba(5,10,20,0.48)"/>
     <path d="M4.5 31.5c0-4.2 3.2-7 6-11.2l-.7-4.3h8.4l-.7 4.3c2.8 4.2 6 7 6 11.2 0 2.5-4.3 3.5-9.5 3.5s-9.5-1-9.5-3.5z" fill="url(#${id})" stroke="#ffffff" stroke-width="1.8"/>
     <ellipse cx="14" cy="16.2" rx="6.2" ry="2.1" fill="${color}" stroke="#ffffff" stroke-width="1.4"/>
     <circle cx="14" cy="9.2" r="6.8" fill="url(#${id})" stroke="#ffffff" stroke-width="1.8"/>
@@ -430,7 +430,7 @@ export function makeTreeSVG(variant = 0) {
         <stop offset="0%" stop-color="${hi}"/><stop offset="55%" stop-color="${mid}"/><stop offset="100%" stop-color="${lo}"/>
       </radialGradient>
     </defs>
-    <ellipse cx="35" cy="40" rx="22" ry="13" fill="rgba(32,102,4,0.26)"/>
+    <ellipse cx="36" cy="41.5" rx="22.5" ry="13.5" fill="rgba(8,18,6,0.48)"/>
     <circle cx="21" cy="30" r="13.5" fill="url(#${id}_a)"/>
     <circle cx="42" cy="31" r="12.5" fill="url(#${id}_a)"/>
     <circle cx="31" cy="21" r="15" fill="url(#${id}_a)"/>
@@ -504,98 +504,141 @@ function facePipsHTML(val) {
 }
 
 export function buildDiceCubeHTML(id) {
-  return `<div class="die-stage" id="${id}-stage">
+  return `<div class="die-slot" id="${id}-slot">
     <div class="die-shadow" id="${id}-shadow"></div>
-    <div class="die-cube" id="${id}">
-      <div class="die-face face-1">${facePipsHTML(1)}</div>
-      <div class="die-face face-2">${facePipsHTML(2)}</div>
-      <div class="die-face face-3">${facePipsHTML(3)}</div>
-      <div class="die-face face-4">${facePipsHTML(4)}</div>
-      <div class="die-face face-5">${facePipsHTML(5)}</div>
-      <div class="die-face face-6">${facePipsHTML(6)}</div>
+    <div class="die-stage" id="${id}-stage">
+      <div class="die-cube" id="${id}">
+        <div class="die-face face-1">${facePipsHTML(1)}</div>
+        <div class="die-face face-2">${facePipsHTML(2)}</div>
+        <div class="die-face face-3">${facePipsHTML(3)}</div>
+        <div class="die-face face-4">${facePipsHTML(4)}</div>
+        <div class="die-face face-5">${facePipsHTML(5)}</div>
+        <div class="die-face face-6">${facePipsHTML(6)}</div>
+      </div>
     </div>
   </div>`;
 }
 
+const lastDieAngles = new Map();
+
 export function setDieFace(cubeEl, value, extraX = 0, extraY = 0) {
   if (!cubeEl) return;
   const rot = FACE_ROTATIONS[value] || FACE_ROTATIONS[1];
-  cubeEl.style.transform = `rotateX(${rot.x + extraX}deg) rotateY(${rot.y + extraY}deg)`;
+  const rx = rot.x + extraX;
+  const ry = rot.y + extraY;
+  cubeEl.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+  lastDieAngles.set(cubeEl.id, { x: rot.x, y: rot.y });
 }
 
 /**
- * Physics-driven 3D tumbling dice animation with parabolic lift, two realistic bounces,
- * dynamic shadow contraction, and crisp landing on the exact CSPRNG face value.
+ * Upgraded physics-driven 3D tumbling dice animation:
+ * - Shadow lives outside preserve-3d (zero z-clipping!)
+ * - Starts smoothly from each die's previous resting face (zero snap!)
+ * - Separates vertical toss/bounce onto .die-stage from pure rigid-cube 3D rotation on .die-cube
+ * - Always lands flat on the exact CSPRNG face value
  */
 export function animateDice3D(d1, d2, isDouble = false) {
   return new Promise((resolve) => {
     const c1 = document.getElementById('die1');
     const c2 = document.getElementById('die2');
-    const s1 = document.getElementById('die1-shadow');
-    const s2 = document.getElementById('die2-shadow');
+    const st1 = document.getElementById('die1-stage');
+    const st2 = document.getElementById('die2-stage');
+    const sh1 = document.getElementById('die1-shadow');
+    const sh2 = document.getElementById('die2-shadow');
     const box = document.getElementById('dice-box');
-    if (!c1 || !c2) return resolve();
+    if (!c1 || !c2 || !st1 || !st2) return resolve();
 
     box?.classList.remove('ready');
     box?.classList.add('rolling-3d');
     sfx.dice();
 
-    const r1 = FACE_ROTATIONS[d1] || FACE_ROTATIONS[1];
-    const r2 = FACE_ROTATIONS[d2] || FACE_ROTATIONS[6];
+    const start1 = lastDieAngles.get('die1') || FACE_ROTATIONS[1];
+    const start2 = lastDieAngles.get('die2') || FACE_ROTATIONS[6];
+    const end1 = FACE_ROTATIONS[d1] || FACE_ROTATIONS[1];
+    const end2 = FACE_ROTATIONS[d2] || FACE_ROTATIONS[6];
 
-    // Add full multi-axis spins (always multiples of 360 so target face lands flat!)
-    const spin1X = r1.x + 720 + (Math.random() > 0.5 ? 360 : 0);
-    const spin1Y = r1.y + 720 + (Math.random() > 0.5 ? 360 : 0);
-    const spin2X = r2.x - 720 - (Math.random() > 0.5 ? 360 : 0);
-    const spin2Y = r2.y + 1080;
+    // Always add integer multiples of 360° so final angle equals exact target face
+    const extraSpins = (dir, base) => dir * (base + (Math.random() > 0.5 ? 360 : 0));
+    const tx1 = end1.x + extraSpins(1, 720);
+    const ty1 = end1.y + extraSpins(1, 720);
+    const tx2 = end2.x + extraSpins(-1, 720);
+    const ty2 = end2.y + extraSpins(1, 1080);
 
-    const dur = 1420;
+    const dur = 1480;
 
-    const makeCubeKeyframes = (tx, ty, sx, sy, driftX) => [
-      { transform: `translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)`, offset: 0 },
-      { transform: `translate3d(${driftX * 1.25}px, -48px, 38px) rotateX(${sx * 0.34}deg) rotateY(${sy * 0.32}deg) rotateZ(${driftX * 14}deg) scale(1.18)`, offset: 0.24 },
-      { transform: `translate3d(${driftX * 0.72}px, 3px, 0px) rotateX(${sx * 0.56}deg) rotateY(${sy * 0.54}deg) rotateZ(${driftX * 6}deg) scale(1.07, 0.89)`, offset: 0.44 },
-      { transform: `translate3d(${driftX * 0.46}px, -24px, 18px) rotateX(${sx * 0.76}deg) rotateY(${sy * 0.74}deg) rotateZ(${-driftX * 6}deg) scale(1.09)`, offset: 0.62 },
-      { transform: `translate3d(${driftX * 0.22}px, 2px, 0px) rotateX(${sx * 0.91}deg) rotateY(${sy * 0.90}deg) rotateZ(${driftX * 2}deg) scale(1.04, 0.94)`, offset: 0.78 },
-      { transform: `translate3d(0, -7px, 6px) rotateX(${sx * 0.97}deg) rotateY(${sy * 0.97}deg) rotateZ(0deg) scale(1.02)`, offset: 0.89 },
-      { transform: `translate3d(0, 0, 0) rotateX(${sx}deg) rotateY(${sy}deg) rotateZ(0deg) scale(1)`, offset: 1 },
+    // Rigid 3D rotation keyframes on .die-cube (never skews cube faces!)
+    const rotFrames = (sx, sy, tx, ty, zTilt) => [
+      { transform: `rotateX(${sx}deg) rotateY(${sy}deg) rotateZ(0deg)`, offset: 0 },
+      { transform: `rotateX(${sx + (tx - sx) * 0.36}deg) rotateY(${sy + (ty - sy) * 0.34}deg) rotateZ(${zTilt}deg)`, offset: 0.24 },
+      { transform: `rotateX(${sx + (tx - sx) * 0.58}deg) rotateY(${sy + (ty - sy) * 0.56}deg) rotateZ(${-zTilt * 0.65}deg)`, offset: 0.42 },
+      { transform: `rotateX(${sx + (tx - sx) * 0.78}deg) rotateY(${sy + (ty - sy) * 0.76}deg) rotateZ(${zTilt * 0.45}deg)`, offset: 0.64 },
+      { transform: `rotateX(${sx + (tx - sx) * 0.92}deg) rotateY(${sy + (ty - sy) * 0.91}deg) rotateZ(${-zTilt * 0.22}deg)`, offset: 0.82 },
+      { transform: `rotateX(${sx + (tx - sx) * 0.985}deg) rotateY(${sy + (ty - sy) * 0.98}deg) rotateZ(${zTilt * 0.08}deg)`, offset: 0.93 },
+      { transform: `rotateX(${tx}deg) rotateY(${ty}deg) rotateZ(0deg)`, offset: 1 },
     ];
 
+    // Parabolic toss + multi-bounce arc on .die-stage
+    const stageFrames = (driftX) => [
+      { transform: `translate3d(0px, 0px, 0px) scale(1)`, offset: 0 },
+      { transform: `translate3d(${driftX * 1.15}px, -54px, 0px) scale(1.16)`, offset: 0.2 },
+      { transform: `translate3d(${driftX * 0.85}px, 2px, 0px) scale(0.98)`, offset: 0.36 },
+      { transform: `translate3d(${driftX * 0.65}px, -28px, 0px) scale(1.08)`, offset: 0.5 },
+      { transform: `translate3d(${driftX * 0.4}px, 1px, 0px) scale(0.99)`, offset: 0.63 },
+      { transform: `translate3d(${driftX * 0.24}px, -13px, 0px) scale(1.04)`, offset: 0.73 },
+      { transform: `translate3d(${driftX * 0.1}px, 0px, 0px) scale(1)`, offset: 0.82 },
+      { transform: `translate3d(0px, -5px, 0px) scale(1.02)`, offset: 0.89 },
+      { transform: `translate3d(0px, 0px, 0px) scale(1)`, offset: 1 },
+    ];
+
+    // Dark contact shadow synced tightly to toss height
     const shadowFrames = (driftX) => [
-      { transform: `translateX(0) scale(1)`, opacity: 0.52, offset: 0 },
-      { transform: `translateX(${driftX * 1.25}px) scale(0.48)`, opacity: 0.16, offset: 0.24 },
-      { transform: `translateX(${driftX * 0.72}px) scale(1.18)`, opacity: 0.62, offset: 0.44 },
-      { transform: `translateX(${driftX * 0.46}px) scale(0.68)`, opacity: 0.28, offset: 0.62 },
-      { transform: `translateX(${driftX * 0.22}px) scale(1.1)`, opacity: 0.56, offset: 0.78 },
-      { transform: `translateX(0) scale(0.86)`, opacity: 0.38, offset: 0.89 },
-      { transform: `translateX(0) scale(1)`, opacity: 0.52, offset: 1 },
+      { transform: `translateX(0px) scale(1)`, opacity: 0.72, offset: 0 },
+      { transform: `translateX(${driftX * 1.15}px) scale(0.45)`, opacity: 0.22, offset: 0.2 },
+      { transform: `translateX(${driftX * 0.85}px) scale(1.18)`, opacity: 0.85, offset: 0.36 },
+      { transform: `translateX(${driftX * 0.65}px) scale(0.65)`, opacity: 0.38, offset: 0.5 },
+      { transform: `translateX(${driftX * 0.4}px) scale(1.12)`, opacity: 0.78, offset: 0.63 },
+      { transform: `translateX(${driftX * 0.24}px) scale(0.8)`, opacity: 0.52, offset: 0.73 },
+      { transform: `translateX(${driftX * 0.1}px) scale(1.06)`, opacity: 0.75, offset: 0.82 },
+      { transform: `translateX(0px) scale(0.9)`, opacity: 0.6, offset: 0.89 },
+      { transform: `translateX(0px) scale(1)`, opacity: 0.72, offset: 1 },
     ];
 
-    const opts = { duration: dur, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'forwards' };
+    const opts = { duration: dur, easing: 'linear', fill: 'forwards' };
+    const opts2 = { duration: dur, delay: 70, easing: 'linear', fill: 'forwards' };
 
-    const a1 = c1.animate(makeCubeKeyframes(r1.x, r1.y, spin1X, spin1Y, -10), opts);
-    const a2 = c2.animate(makeCubeKeyframes(r2.x, r2.y, spin2X, spin2Y, 10), { ...opts, delay: 75 });
-    s1?.animate(shadowFrames(-10), opts);
-    s2?.animate(shadowFrames(10), { ...opts, delay: 75 });
+    const a1 = c1.animate(rotFrames(start1.x, start1.y, tx1, ty1, -24), opts);
+    const a2 = c2.animate(rotFrames(start2.x, start2.y, tx2, ty2, 26), opts2);
+    const sa1 = st1.animate(stageFrames(-13), opts);
+    const sa2 = st2.animate(stageFrames(13), opts2);
+    sh1?.animate(shadowFrames(-13), opts);
+    sh2?.animate(shadowFrames(13), opts2);
 
-    Promise.all([a1.finished, a2.finished]).catch(() => {}).then(() => {
-      // Cancel WAAPI fills and write clean final inline transform
-      try { a1.cancel(); a2.cancel(); } catch {}
+    Promise.all([a1.finished, a2.finished, sa1.finished, sa2.finished]).catch(() => {}).then(() => {
+      try { a1.cancel(); a2.cancel(); sa1.cancel(); sa2.cancel(); } catch {}
       setDieFace(c1, d1);
       setDieFace(c2, d2);
+      st1.style.transform = '';
+      st2.style.transform = '';
       box?.classList.remove('rolling-3d');
+
+      // Subtle tactile settle pop
+      [st1, st2].forEach((st) => st.animate([
+        { transform: 'scale(1.12)' },
+        { transform: 'scale(0.97)', offset: 0.55 },
+        { transform: 'scale(1)' },
+      ], { duration: 240, easing: 'ease-out' }));
 
       if (box) {
         if (isDouble) {
           sfx.doubles();
-          showFloatingBanner(box, `DOUBLES! (${d1}+${d2}=${d1 + d2})`, '#ffe047');
-          burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 18);
+          showFloatingBanner(box, `DOUBLES! (${d1} + ${d2} = ${d1 + d2})`, '#ffe047');
+          burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 22);
         } else {
           showFloatingBanner(box, `Rolled ${d1} + ${d2} = ${d1 + d2}`, '#ffffff');
         }
       }
-      // Pause briefly so players clearly read the dice before piece starts moving
-      setTimeout(resolve, isDouble ? 850 : 620);
+      // Pause clearly so players read the dice result before piece starts moving
+      setTimeout(resolve, isDouble ? 900 : 680);
     });
   });
 }
