@@ -1,5 +1,5 @@
-// Reliable MQTT-over-WSS Multiplayer (works on Jio/Airtel/4G/5G/WiFi & Android WebView!)
-// Uses TLS WebSocket port 443 — ZERO WebRTC NAT/STUN/TURN room-code failures.
+// Reliable MQTT-over-WSS Multiplayer + Friends Presence & Direct Room Invites
+// Uses TLS WebSocket port 443 — works on Jio/Airtel/4G/5G/WiFi & Android WebView!
 import { MAX_PLAYERS, PLAYER_STYLES } from './data.js';
 
 const MQTT_CDNS = [
@@ -68,34 +68,65 @@ export function normalizeRoomCode(raw = '') {
   return code;
 }
 
-export function generateRoomCode() {
+export function normalizeUid(raw = '') {
+  return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
+export function generateCode(len = 5) {
   // 32 chars divides 256 evenly (zero modulo bias)
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const arr = new Uint8Array(5);
+  const arr = new Uint8Array(len);
   const c = (typeof globalThis !== 'undefined' && globalThis.crypto) || null;
   if (c?.getRandomValues) c.getRandomValues(arr);
-  else for (let i = 0; i < 5; i++) arr[i] = Math.floor(Math.random() * 256);
+  else for (let i = 0; i < len; i++) arr[i] = Math.floor(Math.random() * 256);
   return Array.from(arr, (b) => chars[b & 31]).join('');
+}
+
+export function generateRoomCode() {
+  return generateCode(5);
+}
+
+export function getOrCreatePlayerUid() {
+  try {
+    let uid = localStorage.getItem('biz_player_uid');
+    if (!uid || uid.length < 6) {
+      uid = generateCode(6);
+      localStorage.setItem('biz_player_uid', uid);
+    }
+    return uid;
+  } catch {
+    return generateCode(6);
+  }
 }
 
 export class NetManager {
   constructor(callbacks) {
-    this.cb = callbacks; // { onLobbyUpdate, onStateUpdate, onAction, onStatus, onError }
+    this.cb = callbacks;
+    // Game room client
     this.client = null;
     this.clientId = getPersistentClientId();
+    this.myUid = getOrCreatePlayerUid();
     this.isHost = false;
     this.inGame = false;
     this.roomCode = null;
     this.myPlayerId = null;
-    this.lobbyPlayers = []; // [{ id, peerId, name, color, emoji, isHost }]
+    this.lobbyPlayers = []; // [{ id, peerId, uid, avatarIdx, name, color, emoji, isHost }]
     this.lastState = null;
     this.stateSeq = 0;
     this.lastRecvSeq = 0;
     this.brokerIdx = 0;
     this._hbTimer = null;
-    this._joinRetryTimer = null;
     this._visHandler = null;
     this._sessionGen = 0;
+
+    // Persistent social / friends presence & direct-invite client
+    this.socialClient = null;
+    this.socialConnected = false;
+    this.socialProfile = { name: '', avatarIdx: 0 };
+    this.watchedUids = new Set();
+    this._socialHbTimer = null;
+    this._socialConnecting = false;
+    this._socialVisHandler = null;
   }
 
   _topics(code = this.roomCode) {
@@ -107,9 +138,15 @@ export class NetManager {
     };
   }
 
+  _userTopics(uid) {
+    return {
+      presence: `${TOPIC_NS}/user/${uid}/presence`,
+      inbox: `${TOPIC_NS}/user/${uid}/inbox`,
+    };
+  }
+
   _clearTimers() {
     if (this._hbTimer) { clearInterval(this._hbTimer); this._hbTimer = null; }
-    if (this._joinRetryTimer) { clearInterval(this._joinRetryTimer); this._joinRetryTimer = null; }
     if (this._visHandler) {
       document.removeEventListener('visibilitychange', this._visHandler);
       this._visHandler = null;
@@ -139,11 +176,12 @@ export class NetManager {
         oldClient.end(true);
       } catch {}
     }
+    this._publishSocialPresence();
   }
 
-  _connectBroker(broker, timeoutMs = 6000) {
+  _connectBroker(broker, timeoutMs = 6000, tag = 'rm') {
     return new Promise((resolve, reject) => {
-      const mqttId = `qkb_${this.clientId}_${randomHex(3)}`;
+      const mqttId = `qkb_${tag}_${this.clientId}_${randomHex(3)}`;
       let settled = false;
       const client = window.mqtt.connect(broker.url, {
         clientId: mqttId,
@@ -180,16 +218,16 @@ export class NetManager {
     });
   }
 
-  _publishJSON(topic, obj, opts = {}) {
-    if (!this.client) return;
+  _publishJSON(client, topic, obj, opts = {}) {
+    if (!client) return;
     try {
-      this.client.publish(topic, JSON.stringify(obj), { qos: 0, ...opts });
+      client.publish(topic, JSON.stringify(obj), { qos: 0, ...opts });
     } catch {}
   }
 
   _publishHostStatus() {
     if (!this.isHost || !this.roomCode || !this.client) return;
-    this._publishJSON(this._topics().status, {
+    this._publishJSON(this.client, this._topics().status, {
       alive: true,
       roomCode: this.roomCode,
       hostClientId: this.clientId,
@@ -199,7 +237,147 @@ export class NetManager {
     }, { retain: true });
   }
 
-  async hostRoom(playerName) {
+  // ===== SOCIAL: FRIENDS PRESENCE, FRIEND REQUESTS & DIRECT ROOM INVITES =====
+  _publishSocialPresence() {
+    if (!this.socialClient || !this.socialConnected || !this.myUid) return;
+    const t = this._userTopics(this.myUid);
+    this._publishJSON(this.socialClient, t.presence, {
+      online: true,
+      uid: this.myUid,
+      name: (this.socialProfile.name || 'Player').slice(0, 14),
+      avatarIdx: this.socialProfile.avatarIdx || 0,
+      inRoom: !!this.roomCode,
+      ts: Date.now(),
+    }, { retain: true });
+  }
+
+  async connectSocial(profile = {}) {
+    if (profile.name != null) this.socialProfile.name = String(profile.name).slice(0, 14);
+    if (typeof profile.avatarIdx === 'number') this.socialProfile.avatarIdx = profile.avatarIdx;
+
+    if (this.socialConnected && this.socialClient) {
+      this._publishSocialPresence();
+      return true;
+    }
+    if (this._socialConnecting) return false;
+    this._socialConnecting = true;
+
+    try {
+      await loadMqttJS();
+      let client = null;
+      for (let i = 0; i < BROKERS.length; i++) {
+        try {
+          client = await this._connectBroker(BROKERS[i], 6000, 'sc');
+          break;
+        } catch {}
+      }
+      if (!client) {
+        this._socialConnecting = false;
+        return false;
+      }
+
+      this.socialClient = client;
+      this.socialConnected = true;
+      this._socialConnecting = false;
+
+      const myTopics = this._userTopics(this.myUid);
+      client.subscribe(myTopics.inbox, { qos: 0 });
+      if (this.watchedUids.size) {
+        client.subscribe([...this.watchedUids].map((u) => this._userTopics(u).presence), { qos: 0 });
+      }
+
+      client.on('message', (topic, buf) => {
+        let msg;
+        try { msg = JSON.parse(buf.toString()); } catch { return; }
+        if (topic === myTopics.inbox) {
+          this.cb.onSocialMessage?.(msg);
+          return;
+        }
+        const m = topic.match(new RegExp(`^${TOPIC_NS}/user/([A-Z0-9]+)/presence$`));
+        if (m) {
+          this.cb.onPresenceUpdate?.(m[1], msg);
+        }
+      });
+
+      client.on('connect', () => {
+        this.socialConnected = true;
+        this._publishSocialPresence();
+      });
+      client.on('offline', () => { this.socialConnected = false; });
+
+      this._publishSocialPresence();
+      if (this._socialHbTimer) clearInterval(this._socialHbTimer);
+      this._socialHbTimer = setInterval(() => this._publishSocialPresence(), 15000);
+
+      if (!this._socialVisHandler) {
+        this._socialVisHandler = () => {
+          if (document.hidden || !this.socialClient) return;
+          if (!this.socialClient.connected) {
+            try { this.socialClient.reconnect(); } catch {}
+          }
+          this._publishSocialPresence();
+        };
+        document.addEventListener('visibilitychange', this._socialVisHandler);
+      }
+
+      window.addEventListener('beforeunload', () => {
+        try {
+          if (this.socialClient?.connected) {
+            this.socialClient.publish(myTopics.presence, JSON.stringify({
+              online: false, uid: this.myUid, ts: Date.now(),
+            }), { retain: true, qos: 0 });
+          }
+        } catch {}
+      }, { once: true });
+
+      return true;
+    } catch {
+      this._socialConnecting = false;
+      return false;
+    }
+  }
+
+  watchFriends(uids = []) {
+    const clean = uids.map(normalizeUid).filter((u) => u && u !== this.myUid);
+    const toSub = [];
+    for (const u of clean) {
+      if (!this.watchedUids.has(u)) {
+        this.watchedUids.add(u);
+        toSub.push(this._userTopics(u).presence);
+      }
+    }
+    if (toSub.length && this.socialClient && this.socialConnected) {
+      try { this.socialClient.subscribe(toSub, { qos: 0 }); } catch {}
+    }
+  }
+
+  _sendInbox(targetUid, payload) {
+    const uid = normalizeUid(targetUid);
+    if (!uid || !this.socialClient) return false;
+    this._publishJSON(this.socialClient, this._userTopics(uid).inbox, {
+      ...payload,
+      fromUid: this.myUid,
+      fromName: (this.socialProfile.name || 'Player').slice(0, 14),
+      avatarIdx: this.socialProfile.avatarIdx || 0,
+      ts: Date.now(),
+    });
+    return true;
+  }
+
+  sendFriendRequest(targetUid) {
+    return this._sendInbox(targetUid, { type: 'friend_req' });
+  }
+
+  acceptFriendRequest(targetUid) {
+    return this._sendInbox(targetUid, { type: 'friend_accept' });
+  }
+
+  sendRoomInvite(targetUid, roomCode) {
+    return this._sendInbox(targetUid, { type: 'invite', roomCode });
+  }
+
+  // ===== GAME ROOMS (HOST / JOIN / SYNC) =====
+  async hostRoom(playerName, avatarIdx = 0) {
     this.destroy();
     const myGen = this._sessionGen;
     await loadMqttJS();
@@ -210,7 +388,7 @@ export class NetManager {
     for (let i = 0; i < BROKERS.length; i++) {
       try {
         this.cb.onStatus?.(`Connecting to ${BROKERS[i].name} relay...`);
-        client = await this._connectBroker(BROKERS[i], 6000);
+        client = await this._connectBroker(BROKERS[i], 6000, 'ht');
         this.brokerIdx = i;
         break;
       } catch (err) {
@@ -229,6 +407,8 @@ export class NetManager {
     this.lobbyPlayers = [{
       id: 'p0',
       peerId: this.clientId,
+      uid: this.myUid,
+      avatarIdx,
       name: (playerName || 'Host').slice(0, 14),
       color: PLAYER_STYLES[0].color,
       emoji: PLAYER_STYLES[0].emoji,
@@ -251,7 +431,7 @@ export class NetManager {
     client.on('connect', () => {
       if (myGen !== this._sessionGen) return;
       this._publishHostStatus();
-      this.cb.onStatus?.(`Room ${this.roomCode} ready (share code!)`);
+      this.cb.onStatus?.(`Room ${this.roomCode} ready — invite friends or share code!`);
     });
 
     await new Promise((resolve) => {
@@ -260,13 +440,12 @@ export class NetManager {
     if (myGen !== this._sessionGen) throw new Error('Cancelled');
 
     this._publishHostStatus();
-    // Keep room status fresh every 10s so players switching from WhatsApp join cleanly
+    this._publishSocialPresence();
     this._hbTimer = setInterval(() => {
       if (myGen !== this._sessionGen) return;
       this._publishHostStatus();
     }, 10000);
 
-    // Re-publish status immediately when host returns from WhatsApp / background
     this._visHandler = () => {
       if (myGen !== this._sessionGen || document.hidden) return;
       if (this.client && !this.client.connected) {
@@ -276,13 +455,13 @@ export class NetManager {
     };
     document.addEventListener('visibilitychange', this._visHandler);
 
-    this.cb.onStatus?.(`Room ${this.roomCode} ready — waiting for players`);
+    this.cb.onStatus?.(`Room ${this.roomCode} ready — invite friends or share code!`);
     this.cb.onLobbyUpdate?.(this.lobbyPlayers, this.roomCode, true);
     return this.roomCode;
   }
 
-  async _tryJoinOnBroker(broker, code, playerName, myGen, waitMs) {
-    const client = await this._connectBroker(broker, 5500);
+  async _tryJoinOnBroker(broker, code, playerName, avatarIdx, myGen, waitMs) {
+    const client = await this._connectBroker(broker, 5500, 'jn');
     if (myGen !== this._sessionGen) { try { client.end(true); } catch {} throw new Error('Cancelled'); }
 
     const topics = this._topics(code);
@@ -299,14 +478,14 @@ export class NetManager {
 
       const sendJoin = () => {
         if (done || myGen !== this._sessionGen || !client.connected) return;
-        try {
-          client.publish(topics.toHost, JSON.stringify({
-            type: 'join',
-            clientId: this.clientId,
-            name: (playerName || 'Player').slice(0, 14),
-            ts: Date.now(),
-          }), { qos: 0 });
-        } catch {}
+        this._publishJSON(client, topics.toHost, {
+          type: 'join',
+          clientId: this.clientId,
+          uid: this.myUid,
+          avatarIdx,
+          name: (playerName || 'Player').slice(0, 14),
+          ts: Date.now(),
+        });
       };
 
       const onMessage = (topic, buf) => {
@@ -332,8 +511,8 @@ export class NetManager {
             this.roomCode = msg.roomCode || code;
             this.myPlayerId = msg.playerId;
             this.lastRecvSeq = 0;
+            this._publishSocialPresence();
             this.cb.onStatus?.(`Joined room ${this.roomCode}! Waiting for host to start...`);
-            // Register live visibility reconnect
             this._visHandler = () => {
               if (myGen !== this._sessionGen || document.hidden) return;
               if (this.client && !this.client.connected) {
@@ -384,7 +563,7 @@ export class NetManager {
     });
   }
 
-  async joinRoom(rawCode, playerName) {
+  async joinRoom(rawCode, playerName, avatarIdx = 0) {
     this.destroy();
     const myGen = this._sessionGen;
     const code = normalizeRoomCode(rawCode);
@@ -399,11 +578,11 @@ export class NetManager {
         this.cb.onStatus?.(i === 0
           ? `Looking for room ${code}...`
           : `Checking backup server for ${code}...`);
-        const joined = await this._tryJoinOnBroker(BROKERS[i], code, playerName, myGen, i === 0 ? 6000 : 6500);
+        const joined = await this._tryJoinOnBroker(BROKERS[i], code, playerName, avatarIdx, myGen, i === 0 ? 6000 : 6500);
         this.brokerIdx = i;
         return joined;
       } catch (err) {
-        if (err?.message === 'Cancelled' || /full/i.test(err?.message || '')) throw err;
+        if (err?.message === 'Cancelled' || /full|already started/i.test(err?.message || '')) throw err;
         lastErr = err;
       }
     }
@@ -418,7 +597,7 @@ export class NetManager {
     if (msg.type === 'join') {
       const existing = this.lobbyPlayers.find((p) => p.peerId === msg.clientId);
       if (existing) {
-        this._publishJSON(topics.fromHost, {
+        this._publishJSON(this.client, topics.fromHost, {
           type: 'welcome',
           targetClientId: msg.clientId,
           playerId: existing.id,
@@ -426,7 +605,7 @@ export class NetManager {
         });
         this._broadcastLobby();
         if (this.inGame && this.lastState) {
-          this._publishJSON(topics.fromHost, {
+          this._publishJSON(this.client, topics.fromHost, {
             type: 'state',
             targetClientId: msg.clientId,
             seq: this.stateSeq,
@@ -437,7 +616,7 @@ export class NetManager {
         return;
       }
       if (this.inGame) {
-        this._publishJSON(topics.fromHost, {
+        this._publishJSON(this.client, topics.fromHost, {
           type: 'error',
           targetClientId: msg.clientId,
           message: 'Game already started in this room.',
@@ -445,7 +624,7 @@ export class NetManager {
         return;
       }
       if (this.lobbyPlayers.length >= MAX_PLAYERS) {
-        this._publishJSON(topics.fromHost, {
+        this._publishJSON(this.client, topics.fromHost, {
           type: 'error',
           targetClientId: msg.clientId,
           message: 'Room is full (max 7 players).',
@@ -456,13 +635,15 @@ export class NetManager {
       const newPlayer = {
         id: 'p' + slot,
         peerId: msg.clientId,
+        uid: normalizeUid(msg.uid || ''),
+        avatarIdx: typeof msg.avatarIdx === 'number' ? msg.avatarIdx : slot,
         name: (msg.name || `Player ${slot + 1}`).slice(0, 14),
         color: PLAYER_STYLES[slot % PLAYER_STYLES.length].color,
         emoji: PLAYER_STYLES[slot % PLAYER_STYLES.length].emoji,
         isHost: false,
       };
       this.lobbyPlayers.push(newPlayer);
-      this._publishJSON(topics.fromHost, {
+      this._publishJSON(this.client, topics.fromHost, {
         type: 'welcome',
         targetClientId: msg.clientId,
         playerId: newPlayer.id,
@@ -500,7 +681,7 @@ export class NetManager {
 
   _broadcastLobby() {
     this.cb.onLobbyUpdate?.(this.lobbyPlayers, this.roomCode, true);
-    this._publishJSON(this._topics().fromHost, {
+    this._publishJSON(this.client, this._topics().fromHost, {
       type: 'lobby',
       players: this.lobbyPlayers,
     });
@@ -511,7 +692,7 @@ export class NetManager {
     this.lastState = state;
     this.stateSeq += 1;
     this._publishHostStatus();
-    this._publishJSON(this._topics().fromHost, {
+    this._publishJSON(this.client, this._topics().fromHost, {
       type: 'state',
       seq: this.stateSeq,
       state,
@@ -523,7 +704,7 @@ export class NetManager {
     if (this.isHost) {
       this.cb.onAction?.(this.myPlayerId, action, payload);
     } else if (this.client && this.roomCode) {
-      this._publishJSON(this._topics().toHost, {
+      this._publishJSON(this.client, this._topics().toHost, {
         type: 'action',
         clientId: this.clientId,
         action,

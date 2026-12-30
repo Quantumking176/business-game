@@ -22,10 +22,13 @@
       <div class="home-midbar">
         <div class="profile-chip" id="home-profile-chip" title="Edit name">
           <span class="avatar-circle" id="home-avatar"></span>
-          <span class="profile-name" id="home-player-name">Shubh</span>
+          <span class="profile-name" id="home-player-name">Player</span>
         </div>
         <div class="home-icons">
-          <button class="home-plain-btn" id="btn-home-groups" title="Online Friends"></button>
+          <button class="home-plain-btn" id="btn-home-groups" title="Friends & Invites">
+            <span id="home-friends-icon"></span>
+            <span class="update-dot hidden" id="home-friends-dot"></span>
+          </button>
           <button class="home-plain-btn" id="btn-home-settings" title="Settings & Updates">
             <span id="home-gear-icon"></span>
             <span class="update-dot hidden" id="home-update-dot"></span>
@@ -80,7 +83,7 @@
       <div class="home-footer">
         <button class="resume-pill hidden" id="btn-resume-save">▶ RESUME SAVED GAME</button>
         <button class="version-pill" id="btn-version-pill">
-          <span id="version-label">v4.1.0</span> · Tap to Check Updates
+          <span id="version-label">v4.2.0</span> · Tap to Check Updates
         </button>
       </div>
     </div>
@@ -123,9 +126,12 @@
         <div id="online-host-box">
           <button class="big-btn blue" id="btn-create-room">CREATE ROOM</button>
           <div id="room-code-card" class="room-code-card hidden">
-            <div class="rc-label">Share this room code with friends (up to 7):</div>
+            <div class="rc-label">Invite saved friends directly or share code (up to 7):</div>
             <div class="rc-code" id="room-code-display">-----</div>
-            <button class="small-btn" id="btn-copy-code">📋 Copy Code</button>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+              <button class="small-btn" id="btn-copy-code">📋 Copy Code</button>
+              <button class="small-btn green-pill" id="btn-lobby-invite">💌 Invite Friends</button>
+            </div>
           </div>
         </div>
 

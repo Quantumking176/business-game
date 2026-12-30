@@ -18,6 +18,8 @@ export function createInitialState(playersConfig, mode = 'local') {
     name: (p.name || `Player ${idx + 1}`).slice(0, 14),
     isBot: !!p.isBot,
     peerId: p.peerId || null,
+    uid: p.uid || null,
+    avatarIdx: typeof p.avatarIdx === 'number' ? p.avatarIdx : idx,
     color: p.color || PLAYER_STYLES[idx % PLAYER_STYLES.length].color,
     emoji: p.emoji || PLAYER_STYLES[idx % PLAYER_STYLES.length].emoji,
     cash: STARTING_CASH,
@@ -648,7 +650,9 @@ function finishAuction(state) {
 }
 
 export function performBuild(state, tileId, actorId = null) {
-  const pid = actorId || currentPlayer(state).id;
+  const cp = currentPlayer(state);
+  const pid = actorId || cp?.id;
+  if (!cp || pid !== cp.id || state.phase === 'gameover') return false;
   const player = getPlayer(state, pid);
   const tile = TILES[tileId];
   if (!player || !tile || tile.type !== 'property') return false;
@@ -663,7 +667,9 @@ export function performBuild(state, tileId, actorId = null) {
 }
 
 export function performSellHouse(state, tileId, actorId = null) {
-  const pid = actorId || currentPlayer(state).id;
+  const cp = currentPlayer(state);
+  const pid = actorId || cp?.id;
+  if (!cp || pid !== cp.id || state.phase === 'gameover') return false;
   const player = getPlayer(state, pid);
   const tile = TILES[tileId];
   if (!player || !tile || tile.type !== 'property') return false;
@@ -677,7 +683,9 @@ export function performSellHouse(state, tileId, actorId = null) {
 }
 
 export function performMortgage(state, tileId, actorId = null) {
-  const pid = actorId || currentPlayer(state).id;
+  const cp = currentPlayer(state);
+  const pid = actorId || cp?.id;
+  if (!cp || pid !== cp.id || state.phase === 'gameover') return false;
   const player = getPlayer(state, pid);
   const tile = TILES[tileId];
   if (!player || !tile) return false;
@@ -690,7 +698,9 @@ export function performMortgage(state, tileId, actorId = null) {
 }
 
 export function performRedeem(state, tileId, actorId = null) {
-  const pid = actorId || currentPlayer(state).id;
+  const cp = currentPlayer(state);
+  const pid = actorId || cp?.id;
+  if (!cp || pid !== cp.id || state.phase === 'gameover') return false;
   const player = getPlayer(state, pid);
   const tile = TILES[tileId];
   if (!player || !tile) return false;
@@ -704,6 +714,8 @@ export function performRedeem(state, tileId, actorId = null) {
 
 export function performTradeOffer(state, offer) {
   // offer: { fromId, toId, offerCash, offerProps, requestCash, requestProps }
+  const cp = currentPlayer(state);
+  if (!cp || offer.fromId !== cp.id || state.phase === 'gameover') return false;
   const from = getPlayer(state, offer.fromId);
   const to = getPlayer(state, offer.toId);
   if (!from || !to || from.bankrupt || to.bankrupt || from.id === to.id) return false;

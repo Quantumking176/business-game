@@ -47,12 +47,13 @@ import {
   burstParticles,
   launchVictoryConfetti,
 } from './fx.js';
-import { NetManager } from './net.js';
+import { NetManager, normalizeUid } from './net.js';
 import { fairInt } from './rng.js';
 import { sfx } from './sound.js';
 import { checkForUpdate, applyUpdate, fetchLocalManifest, isAndroidApp } from './updater.js';
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let state = null;
 let lastCashById = new Map();
@@ -60,14 +61,59 @@ let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
 let botTimer = null;
 let savedBadgeTimer = null;
-let localProfileName = 'Shubh';
+let lastShownBoughtTs = null;
+let localProfileName = '';
+let localAvatarIdx = 0;
 let localSetup = { mode: 'local', count: 2, players: [] };
 let availableUpdate = null;
+let friends = []; // [{ uid, name, avatarIdx }]
+let presenceByUid = new Map(); // uid -> { online, name, avatarIdx, inRoom, ts }
+let pendingInvites = []; // [{ fromUid, fromName, roomCode, ts }]
+let pendingFriendReqs = []; // [{ fromUid, fromName, avatarIdx, ts }]
 
 try {
   const savedName = localStorage.getItem('biz_player_name');
-  if (savedName) localProfileName = savedName;
+  if (savedName) localProfileName = savedName.trim().slice(0, 14);
+  const savedAv = Number(localStorage.getItem('biz_avatar_idx'));
+  if (Number.isInteger(savedAv) && savedAv >= 0) localAvatarIdx = savedAv;
+  const savedFriends = JSON.parse(localStorage.getItem('biz_friends') || '[]');
+  if (Array.isArray(savedFriends)) friends = savedFriends.filter((f) => f && f.uid);
 } catch {}
+
+function saveFriends() {
+  try { localStorage.setItem('biz_friends', JSON.stringify(friends)); } catch {}
+}
+
+function isFriend(uid) {
+  const clean = normalizeUid(uid);
+  return !!clean && friends.some((f) => f.uid === clean);
+}
+
+function addFriendLocal(uid, name, avatarIdx = 0) {
+  const clean = normalizeUid(uid);
+  if (!clean || clean === net.myUid) return false;
+  const existing = friends.find((f) => f.uid === clean);
+  if (existing) {
+    if (name) existing.name = String(name).slice(0, 14);
+    if (typeof avatarIdx === 'number') existing.avatarIdx = avatarIdx;
+    saveFriends();
+    return false;
+  }
+  friends.push({ uid: clean, name: String(name || clean).slice(0, 14), avatarIdx });
+  saveFriends();
+  net.watchFriends([clean]);
+  return true;
+}
+
+function isFriendOnline(uid) {
+  const p = presenceByUid.get(normalizeUid(uid));
+  return !!(p && p.online && (Date.now() - (p.ts || 0) < 55000));
+}
+
+function refreshFriendsBadge() {
+  const dot = $('home-friends-dot');
+  if (dot) dot.classList.toggle('hidden', pendingInvites.length === 0 && pendingFriendReqs.length === 0);
+}
 
 // Initialize persistent 3D Pawn overlay + 3D dice cubes + vector lawn art
 const pawnLayer = new PawnLayer($('board'), $('pawn-overlay'));
@@ -80,16 +126,16 @@ $('btn-open-log-multi').innerHTML = SVG_ICONS.notepad;
 for (let i = 1; i <= 5; i++) {
   $(`tree-${i}`).innerHTML = makeTreeSVG(i - 1);
 }
-$('home-avatar').innerHTML = makeAvatarSVG(0);
+$('home-avatar').innerHTML = makeAvatarSVG(localAvatarIdx);
 $('home-hero-svg').innerHTML = makeHomeHeroSVG();
-$('btn-home-groups').innerHTML = SVG_ICONS.friendsIcon;
+$('home-friends-icon').innerHTML = SVG_ICONS.friendsIcon;
 $('home-gear-icon').innerHTML = SVG_ICONS.gearIcon;
 $('mode-art-cpu').innerHTML = MODE_ART.cpu;
 $('mode-art-local').innerHTML = MODE_ART.local;
 $('mode-art-online').innerHTML = MODE_ART.online;
 $('mode-art-friends').innerHTML = MODE_ART.friends;
 
-// ===== NETWORK (PeerJS up to 7 players) =====
+// ===== NETWORK (MQTT-over-WSS up to 7 players + Friends & Direct Invites) =====
 const net = new NetManager({
   onLobbyUpdate: (players, roomCode, isHost) => {
     renderOnlineLobby(players, roomCode, isHost);
@@ -116,7 +162,54 @@ const net = new NetManager({
     toast(msg);
     $('online-status').textContent = '⚠ ' + msg;
   },
+  onPresenceUpdate: (uid, data) => {
+    if (!uid) return;
+    presenceByUid.set(uid, data || { online: false, ts: 0 });
+    const f = friends.find((x) => x.uid === uid);
+    if (f && data?.name) {
+      f.name = String(data.name).slice(0, 14);
+      if (typeof data.avatarIdx === 'number') f.avatarIdx = data.avatarIdx;
+      saveFriends();
+    }
+    if (activeModalType === 'friends') showFriendsModal();
+  },
+  onSocialMessage: (msg) => {
+    if (!msg || !msg.type || !msg.fromUid || msg.fromUid === net.myUid) return;
+    if (msg.type === 'friend_req') {
+      if (isFriend(msg.fromUid)) {
+        net.acceptFriendRequest(msg.fromUid);
+        return;
+      }
+      if (!pendingFriendReqs.some((r) => r.fromUid === msg.fromUid)) {
+        pendingFriendReqs.unshift({ fromUid: msg.fromUid, fromName: msg.fromName || msg.fromUid, avatarIdx: msg.avatarIdx || 0, ts: msg.ts || Date.now() });
+      }
+      refreshFriendsBadge();
+      sfx.doubles();
+      if ($('modal-overlay').classList.contains('hidden') && !isAnimating) {
+        showFriendRequestPopup(pendingFriendReqs[0]);
+      } else {
+        toast(`👥 Friend request from ${msg.fromName || msg.fromUid}! Check Friends.`);
+      }
+    } else if (msg.type === 'friend_accept') {
+      addFriendLocal(msg.fromUid, msg.fromName, msg.avatarIdx || 0);
+      sfx.buy();
+      toast(`✅ ${msg.fromName || msg.fromUid} is now your friend!`);
+      if (activeModalType === 'friends') showFriendsModal();
+    } else if (msg.type === 'invite' && msg.roomCode) {
+      pendingInvites = pendingInvites.filter((i) => i.fromUid !== msg.fromUid);
+      pendingInvites.unshift({ fromUid: msg.fromUid, fromName: msg.fromName || msg.fromUid, roomCode: msg.roomCode, ts: msg.ts || Date.now() });
+      refreshFriendsBadge();
+      sfx.doubles();
+      if (!state || $('screen-home').classList.contains('active') || $('screen-lobby').classList.contains('active')) {
+        showInvitePopup(pendingInvites[0]);
+      } else {
+        toast(`💌 Game invite from ${msg.fromName}! Tap Friends on Home.`);
+      }
+    }
+  },
 });
+
+let activeModalType = null;
 
 function captureCashMap(s) {
   const m = new Map();
@@ -204,8 +297,11 @@ function peekButtonHTML() {
   return `<button type="button" class="peek-btn" id="btn-peek-map">👁 HOLD TO VIEW MAP</button>`;
 }
 
-function openModal(html, borderColor = '#ef6c00', extraClass = '') {
+let modalLocked = false;
+function openModal(html, borderColor = '#ef6c00', extraClass = '', opts = {}) {
   if (peekCleanup) { peekCleanup(); peekCleanup = null; }
+  activeModalType = opts.type || null;
+  modalLocked = !!opts.locked;
   const box = $('modal-box');
   box.className = 'modal-box' + (extraClass ? ' ' + extraClass : '');
   box.style.borderColor = borderColor;
@@ -217,6 +313,8 @@ function openModal(html, borderColor = '#ef6c00', extraClass = '') {
 
 function closeModal() {
   if (peekCleanup) { peekCleanup(); peekCleanup = null; }
+  activeModalType = null;
+  modalLocked = false;
   $('modal-overlay').classList.remove('peeking');
   $('modal-overlay').classList.add('hidden');
   $('peek-pill')?.classList.add('hidden');
@@ -224,7 +322,7 @@ function closeModal() {
 
 $('modal-overlay').addEventListener('click', (e) => {
   if (e.target === $('modal-overlay') && !$('modal-overlay').classList.contains('peeking')) {
-    if (state?.phase === 'auction' || (state?.phase === 'buy' && state?.pendingBuy != null)) return;
+    if (modalLocked || state?.phase === 'auction' || (state?.phase === 'buy' && state?.pendingBuy != null)) return;
     closeModal();
   }
 });
@@ -292,7 +390,9 @@ function handleIntent(actorId, action, payload = {}) {
       events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
     }
   } else if (action === 'DISMISS_BOUGHT') {
-    state.lastBought = null;
+    if (state.lastBought && (actorId === state.lastBought.playerId || net.isHost)) {
+      state.lastBought = null;
+    }
   } else if (action === 'PAY_JAIL') {
     if (cp.id !== actorId) return;
     if (performPayJail(state)) events.push({ type: 'pay', playerId: actorId, amount: JAIL_FINE });
@@ -300,16 +400,21 @@ function handleIntent(actorId, action, payload = {}) {
     if (cp.id !== actorId) return;
     performUseJailCard(state);
   } else if (action === 'BUILD') {
+    if (cp.id !== actorId) return;
     if (performBuild(state, payload.tileId, actorId)) {
       events.push({ type: 'build', tileId: payload.tileId, playerId: actorId });
     }
   } else if (action === 'SELL') {
+    if (cp.id !== actorId) return;
     if (performSellHouse(state, payload.tileId, actorId)) events.push({ type: 'cash', playerId: actorId });
   } else if (action === 'MORTGAGE') {
+    if (cp.id !== actorId) return;
     if (performMortgage(state, payload.tileId, actorId)) events.push({ type: 'cash', playerId: actorId });
   } else if (action === 'REDEEM') {
+    if (cp.id !== actorId) return;
     if (performRedeem(state, payload.tileId, actorId)) events.push({ type: 'pay', playerId: actorId });
   } else if (action === 'TRADE_OFFER') {
+    if (cp.id !== actorId) return;
     performTradeOffer(state, { ...payload, fromId: actorId });
   } else if (action === 'TRADE_RESPOND') {
     if (state.pendingTrade?.toId === actorId) {
@@ -545,12 +650,18 @@ function renderGame(prevCashMap = null) {
   if (!state) return;
   const highlights = getHighlightedTiles();
   const cp = currentPlayer(state);
+  const myTurn = canActNow();
   const board = $('board');
 
-  // Highlight active action button when in a board mode
+  if (!myTurn && boardMode) boardMode = null;
+
+  // Turn-only action buttons (BUILD, SELL, MORTGAGE, REDEEM, TRADE)
   ['build', 'sell', 'mortgage', 'redeem'].forEach((m) => {
-    $(`btn-${m}`)?.classList.toggle('mode-on', boardMode === m);
+    const el = $(`btn-${m}`);
+    el?.classList.toggle('mode-on', myTurn && boardMode === m);
+    el?.classList.toggle('is-disabled', !myTurn);
   });
+  $('btn-trade')?.classList.toggle('is-disabled', !myTurn);
 
   // Update tiles: owner flag + bar, houses/hotel, mortgaged stamp, highlight
   for (const t of TILES) {
@@ -628,17 +739,21 @@ function renderGame(prevCashMap = null) {
   state.players.forEach((p, idx) => {
     const isAct = cp?.id === p.id;
     const isNeg = p.cash < 0 && !p.bankrupt;
+    const isMe = state.mode === 'online' && p.id === net.myPlayerId;
     const card = document.createElement('div');
     card.className = 'player-card ' + (isAct ? 'active' : 'inactive') + (p.bankrupt ? ' bankrupt' : '') + (isNeg ? ' is-negative' : '');
     card.dataset.pid = p.id;
     const oldVal = prevCashMap?.has(p.id) ? prevCashMap.get(p.id) : (lastCashById.get(p.id) ?? p.cash);
     const fmt = (v) => (v < 0 ? `-₹ ${Math.abs(v)}` : `₹ ${v}`);
+    const avIdx = typeof p.avatarIdx === 'number' ? p.avatarIdx : idx;
+    const tagHTML = isMe ? '<span class="player-tag">YOU</span>' : (p.isBot ? '<span class="player-tag cpu">CPU</span>' : '');
     card.innerHTML = `
-      <div class="avatar">${makeAvatarSVG(idx)}</div>
+      ${tagHTML}
+      <div class="avatar">${makeAvatarSVG(avIdx)}</div>
       <div class="p-info">
         <div class="p-top">
           ${makePawnSVG(p.color)}
-          <div class="name-badge" style="background:${p.color}">${p.name}${p.inJail ? ' 🔒' : ''}</div>
+          <div class="name-badge" style="background:${p.color}">${esc(p.name)}${p.inJail ? ' 🔒' : ''}</div>
         </div>
         <div class="p-money">
           ${makeCashSVG()}
@@ -692,11 +807,25 @@ function renderControls() {
   if (state.phase === 'gameover') {
     const w = getPlayer(state, state.winnerId);
     prompt.textContent = `🏆 ${w?.name || 'Winner'} won the game!`;
-    btns.innerHTML = `<button class="act-btn roll" id="btn-go-home">BACK TO MENU</button>`;
+    const addBtns = state.mode === 'online'
+      ? state.players
+          .filter((p) => p.uid && p.uid !== net.myUid && !isFriend(p.uid))
+          .map((p) => `<button class="act-btn end" data-go-add="${esc(p.uid)}" data-go-name="${esc(p.name)}" data-go-av="${typeof p.avatarIdx === 'number' ? p.avatarIdx : 0}">+ Add ${esc(p.name)}</button>`)
+          .join('')
+      : '';
+    btns.innerHTML = `${addBtns}<button class="act-btn roll" id="btn-go-home">BACK TO MENU</button>`;
+    btns.querySelectorAll('[data-go-add]').forEach((b) => {
+      b.onclick = () => {
+        sendFriendReqTo(b.dataset.goAdd, b.dataset.goName, Number(b.dataset.goAv) || 0);
+        b.disabled = true;
+        b.textContent = 'Sent!';
+      };
+    });
     $('btn-go-home').onclick = () => {
       try { localStorage.removeItem('biz_autosave'); } catch {}
       net.destroy();
       state = null;
+      lastShownBoughtTs = null;
       pawnLayer.syncInstant(null);
       showScreen('home');
     };
@@ -801,7 +930,7 @@ function buildMiniDeedHTML(tileId, priceBadge = false) {
         <div class="mini-deed-row"><span>${h}${h}${h}</span><span>₹ ${t.rents[3]}</span></div>
         <div class="mini-deed-row"><span>${h}${h}${h}${h}</span><span>₹ ${t.rents[4]}</span></div>
         <div class="mini-deed-row"><span>${ht}</span><span>₹ ${t.rents[5]}</span></div>
-        <div style="text-align:center;font-size:8.5px;margin-top:3px;color:#555;">Build ₹${t.buildCost} · Mortgage ₹${t.mortgage}</div>
+        <div style="text-align:center;font-size:8.5px;margin-top:3px;color:#3a5a80;">Build ₹${t.buildCost} · Mortgage ₹${t.mortgage}</div>
       </div>
     </div>`;
   }
@@ -813,7 +942,7 @@ function buildMiniDeedHTML(tileId, priceBadge = false) {
         <div class="mini-deed-row"><span>2 stations</span><span>₹ 50</span></div>
         <div class="mini-deed-row"><span>3 stations</span><span>₹ 100</span></div>
         <div class="mini-deed-row"><span>4 stations</span><span>₹ 200</span></div>
-        <div style="text-align:center;font-size:8.5px;margin-top:4px;color:#555;">Mortgage ₹${t.mortgage}</div>
+        <div style="text-align:center;font-size:8.5px;margin-top:4px;color:#3a5a80;">Mortgage ₹${t.mortgage}</div>
       </div>
     </div>`;
   }
@@ -822,7 +951,7 @@ function buildMiniDeedHTML(tileId, priceBadge = false) {
     <div class="mini-deed-body" style="text-align:center;padding:8px 6px;">
       <div>1 owned: <b>4×</b> dice</div>
       <div style="margin-top:4px;">2 owned: <b>10×</b> dice</div>
-      <div style="font-size:8.5px;margin-top:6px;color:#555;">Mortgage ₹${t.mortgage}</div>
+      <div style="font-size:8.5px;margin-top:6px;color:#3a5a80;">Mortgage ₹${t.mortgage}</div>
     </div>
   </div>`;
 }
@@ -858,16 +987,21 @@ function showLandBoughtModal(lb) {
       <div class="popup-side">
         <div class="tag-bought">₹ ${lb.price}</div>
         <div style="width:42px;height:56px;">${makePawnSVG(buyer.color, 'bought-pawn')}</div>
-        <div class="buyer-pill" style="background:${buyer.color}">${buyer.name}</div>
+        <div class="buyer-pill" style="background:${buyer.color}">${esc(buyer.name)}</div>
       </div>
     </div>
     <button class="modal-close" id="lb-ok" style="margin-top:10px;padding:7px;font-size:13px;">OK</button>
-  `, '#f07600', 'cream');
+  `, '#f07600', 'cream', { type: 'land_bought' });
   const finish = () => {
     clearTimeout(boughtTimer);
+    if (activeModalType === 'land_bought') closeModal();
     if (state?.lastBought?.ts === lb.ts) {
-      closeModal();
-      state.lastBought = null;
+      if (state.mode === 'online' && !net.isHost) {
+        net.sendAction('DISMISS_BOUGHT');
+      } else {
+        state.lastBought = null;
+        if (state.mode === 'online' && net.isHost) net.broadcastState(state, []);
+      }
       scheduleBotIfNeeded();
     }
   };
@@ -1034,8 +1168,24 @@ function checkPendingPopups() {
   }
 
   if (state.lastBought) {
-    showLandBoughtModal(state.lastBought);
-    return;
+    const lb = state.lastBought;
+    const buyer = getPlayer(state, lb.playerId);
+    const tile = TILES[lb.tileId];
+    const isBuyer = buyer && lb.playerId === myControlledPlayerId() && (state.mode === 'online' || !buyer.isBot);
+    if (lb.ts !== lastShownBoughtTs) {
+      lastShownBoughtTs = lb.ts;
+      if (isBuyer) {
+        showLandBoughtModal(lb);
+        return;
+      }
+      // Non-buyers & bot purchases get a quick non-blocking notice (no popup to click OK!)
+      if (buyer && tile) {
+        showCenterNotice(`${buyer.name} bought ${tile.name} for ₹${lb.price}`, 'info', 2100);
+      }
+      if (state.mode !== 'online') state.lastBought = null;
+    } else if (isBuyer) {
+      return;
+    }
   }
   if (state.phase === 'auction' && state.auction) {
     showAuctionModal();
@@ -1151,21 +1301,32 @@ function showPlayerInfo(playerId, idx = 0) {
       }).join('')
     : '<div style="text-align:center;padding:18px;font-weight:800;color:#7a5e2c;">Owns no property.</div>';
 
+  const canAddFriend = state.mode === 'online' && p.uid && p.uid !== net.myUid;
+  const alreadyFriend = canAddFriend && isFriend(p.uid);
+  const friendBtnHtml = canAddFriend
+    ? `<button class="friend-mini-btn ${alreadyFriend ? 'added' : ''}" id="pi-add-friend" style="margin-top:6px;">${alreadyFriend ? '✓ Friends' : '+ Add Friend'}</button>`
+    : '';
+  const avIdx = typeof p.avatarIdx === 'number' ? p.avatarIdx : idx;
+
   openModal(`
     <div class="modal-title" style="background:#00b4a0">PLAYER INFORMATION</div>
     <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:6px 0 10px;">
-      <div style="width:62px;height:62px;border-radius:50%;overflow:hidden;border:3.5px solid ${p.color};box-shadow:0 3px 8px rgba(0,0,0,0.25);">${makeAvatarSVG(idx)}</div>
+      <div style="width:62px;height:62px;border-radius:50%;overflow:hidden;border:3.5px solid ${p.color};box-shadow:0 5px 12px rgba(4,10,22,0.52);">${makeAvatarSVG(avIdx)}</div>
       <div>
-        <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:5px;">${p.name}</div>
+        <div style="background:${p.color};color:#fff;font-weight:900;padding:4px 18px;border-radius:6px;font-size:15px;margin-bottom:5px;box-shadow:0 3px 8px rgba(4,10,22,0.35);">${esc(p.name)}</div>
         <div style="display:flex;align-items:center;gap:6px;font-weight:900;font-size:17px;color:${p.cash < 0 ? '#ff1e2d' : '#1b8a10'};">
           <span style="width:26px;height:16px;display:inline-block;">${makeCashSVG('bill-svg')}</span> ${p.cash < 0 ? '-₹ ' + Math.abs(p.cash) : '₹ ' + p.cash}
         </div>
+        ${friendBtnHtml}
       </div>
     </div>
     <div style="text-align:center;font-size:15px;font-weight:900;margin-bottom:10px;">${SVG_ICONS.house} ${houses} &nbsp;&nbsp;&nbsp;&nbsp; ${SVG_ICONS.hotel} ${hotels}</div>
     <div style="max-height:190px;overflow-y:auto;">${propsHtml}</div>
     <button class="modal-close" id="m-close">CLOSE</button>
   `, '#00b4a0', 'player-modal');
+  if (canAddFriend && !alreadyFriend) {
+    $('pi-add-friend').onclick = () => sendFriendReqTo(p.uid, p.name, avIdx);
+  }
   $('m-close').onclick = closeModal;
 }
 
@@ -1215,7 +1376,7 @@ function showTradeModal() {
       </div>
       <div class="trade-col">
         <div style="font-size:12px;font-weight:900;">You Get (${target.name}):</div>
-        <input type="number" id="tr-rcash" min="0" max="${target.cash}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #ccc;font-weight:800;" placeholder="Cash ₹" />
+        <input type="number" id="tr-rcash" min="0" max="${Math.max(0, target.cash)}" value="0" style="width:100%;margin-top:4px;padding:5px;border-radius:6px;border:1px solid #9ab4d2;font-weight:800;" placeholder="Cash ₹" />
         <div class="trade-prop-list">
           ${tProps.map((t) => `<span class="trade-chip ${reqProps.has(t.id) ? 'selected' : ''}" data-req="${t.id}">${t.name}</span>`).join('') || '<span style="font-size:11px;opacity:0.6">No unimproved props</span>'}
         </div>
@@ -1563,54 +1724,316 @@ function renderOnlineLobby(players, roomCode, isHost) {
     $('btn-start-online').classList.toggle('hidden', players.length < 2);
   }
   const list = $('online-player-list');
-  list.innerHTML = players.map((p, i) => `
-    <div class="op-item">
-      <div class="pi-dot" style="border-color:${p.color}">${makeAvatarSVG(i)}</div>
-      <span>${p.name} ${p.isHost ? '👑' : ''}</span>
+  list.innerHTML = players.map((p, i) => {
+    const isMe = p.uid && p.uid === net.myUid;
+    const added = p.uid && isFriend(p.uid);
+    const avIdx = typeof p.avatarIdx === 'number' ? p.avatarIdx : i;
+    const btn = (!isMe && p.uid)
+      ? `<button class="friend-mini-btn ${added ? 'added' : ''}" data-add-uid="${esc(p.uid)}" data-add-name="${esc(p.name)}" data-add-av="${avIdx}">${added ? '✓ Friend' : '+ Friend'}</button>`
+      : '';
+    return `
+      <div class="op-item">
+        <div class="op-left">
+          <div class="pi-dot" style="border-color:${p.color}">${makeAvatarSVG(avIdx)}</div>
+          <span class="op-name">${esc(p.name)} ${p.isHost ? '👑' : ''}${isMe ? ' (You)' : ''}</span>
+        </div>
+        ${btn}
+      </div>
+    `;
+  }).join('');
+  list.querySelectorAll('[data-add-uid]').forEach((b) => {
+    b.onclick = () => {
+      if (isFriend(b.dataset.addUid)) return;
+      sendFriendReqTo(b.dataset.addUid, b.dataset.addName, Number(b.dataset.addAv) || 0);
+      b.textContent = 'Sent!';
+      b.classList.add('added');
+    };
+  });
+}
+
+// ===== FRIENDS, DIRECT INVITES & FIRST-RUN NAME SETUP =====
+function sendFriendReqTo(uid, name, avIdx = 0) {
+  const clean = normalizeUid(uid);
+  if (!clean || clean === net.myUid) return toast('Cannot add yourself!');
+  if (isFriend(clean)) return toast('Already in your friends list!');
+  net.connectSocial({ name: localProfileName || 'Player', avatarIdx: localAvatarIdx }).then((ok) => {
+    if (!ok) return toast('Check internet to send friend request.');
+    net.sendFriendRequest(clean);
+    toast(`Friend request sent to ${name || clean}!`);
+  });
+}
+
+function showFriendRequestPopup(req) {
+  if (!req) return;
+  openModal(`
+    <div class="modal-title" style="background:#1565c0">👥 Friend Request</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0;">
+      <div style="width:58px;height:58px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 4px 10px rgba(4,10,22,0.45);">${makeAvatarSVG(req.avatarIdx || 0)}</div>
+      <div style="font-size:15px;font-weight:900;text-align:center;"><b>${esc(req.fromName)}</b> wants to add you as a friend!</div>
+      <div style="font-size:11px;font-weight:800;color:#475569;">Friend ID: ${esc(req.fromUid)}</div>
     </div>
-  `).join('');
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button class="big-btn green" id="fr-accept">ACCEPT</button>
+      <button class="big-btn red" id="fr-decline">DECLINE</button>
+    </div>
+  `, '#1565c0', 'cream', { type: 'friend_req' });
+  $('fr-accept').onclick = () => {
+    addFriendLocal(req.fromUid, req.fromName, req.avatarIdx || 0);
+    net.acceptFriendRequest(req.fromUid);
+    pendingFriendReqs = pendingFriendReqs.filter((r) => r.fromUid !== req.fromUid);
+    refreshFriendsBadge();
+    closeModal();
+    toast(`Added ${req.fromName} as a friend!`);
+  };
+  $('fr-decline').onclick = () => {
+    pendingFriendReqs = pendingFriendReqs.filter((r) => r.fromUid !== req.fromUid);
+    refreshFriendsBadge();
+    closeModal();
+  };
+}
+
+function showInvitePopup(inv) {
+  if (!inv) return;
+  openModal(`
+    <div class="modal-title" style="background:#e65100">💌 Game Invite!</div>
+    <div style="text-align:center;padding:8px 4px;">
+      <div style="font-size:16px;font-weight:900;margin-bottom:4px;">${esc(inv.fromName)} invited you to play!</div>
+      <div style="font-size:12px;font-weight:800;color:#475569;">Tap Join Now to jump straight in — no room code needed!</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button class="big-btn green" id="inv-join">JOIN NOW</button>
+      <button class="big-btn red" id="inv-no">DECLINE</button>
+    </div>
+  `, '#e65100', 'cream', { type: 'invite' });
+  $('inv-join').onclick = async () => {
+    pendingInvites = pendingInvites.filter((i) => i.fromUid !== inv.fromUid);
+    refreshFriendsBadge();
+    closeModal();
+    openOnlineLobby();
+    $('tab-join').click();
+    $('join-code-input').value = inv.roomCode;
+    $('online-status').textContent = `Joining ${inv.fromName}'s room...`;
+    try {
+      await net.joinRoom(inv.roomCode, localProfileName || 'Player', localAvatarIdx);
+    } catch (err) {
+      $('online-status').textContent = '⚠ ' + err.message;
+    }
+  };
+  $('inv-no').onclick = () => {
+    pendingInvites = pendingInvites.filter((i) => i.fromUid !== inv.fromUid);
+    refreshFriendsBadge();
+    closeModal();
+  };
+}
+
+async function inviteFriendDirect(friend) {
+  toast(`Inviting ${friend.name}...`);
+  await net.connectSocial({ name: localProfileName || 'Player', avatarIdx: localAvatarIdx });
+  let code = net.isHost && net.roomCode ? net.roomCode : null;
+  if (!code) {
+    closeModal();
+    openOnlineLobby();
+    $('tab-host').click();
+    $('online-status').textContent = `Creating room for ${friend.name}...`;
+    try {
+      code = await net.hostRoom(localProfileName || 'Player', localAvatarIdx);
+    } catch (err) {
+      $('online-status').textContent = '⚠ ' + err.message;
+      return toast('Failed to create room: ' + err.message);
+    }
+  }
+  net.sendRoomInvite(friend.uid, code);
+  toast(`💌 Invite sent directly to ${friend.name}!`);
+}
+
+function showFriendsModal() {
+  net.connectSocial({ name: localProfileName || 'Player', avatarIdx: localAvatarIdx }).then(() => {
+    net.watchFriends(friends.map((f) => f.uid));
+  });
+
+  const invitesHtml = pendingInvites.map((inv, idx) => `
+    <div class="friend-row" style="border-color:#ff8c00;background:#fff8e1;">
+      <div class="friend-meta"><span class="friend-name">💌 ${esc(inv.fromName)}</span><span class="friend-sub">Invited you to a room</span></div>
+      <div class="friend-acts">
+        <button class="friend-mini-btn added" data-inv-yes="${idx}">JOIN</button>
+        <button class="friend-mini-btn del" data-inv-no="${idx}">×</button>
+      </div>
+    </div>`).join('');
+
+  const reqsHtml = pendingFriendReqs.map((r, idx) => `
+    <div class="friend-row" style="border-color:#1565c0;background:#e3f2fd;">
+      <div class="friend-meta"><span class="friend-name">👥 ${esc(r.fromName)}</span><span class="friend-sub">ID: ${esc(r.fromUid)}</span></div>
+      <div class="friend-acts">
+        <button class="friend-mini-btn added" data-req-yes="${idx}">ADD</button>
+        <button class="friend-mini-btn del" data-req-no="${idx}">×</button>
+      </div>
+    </div>`).join('');
+
+  const listHtml = friends.length
+    ? friends.map((f, idx) => {
+        const on = isFriendOnline(f.uid);
+        return `
+          <div class="friend-row">
+            <div class="friend-info">
+              <span class="presence-dot ${on ? 'online' : ''}"></span>
+              <div style="width:30px;height:30px;border-radius:50%;overflow:hidden;border:2px solid #fff;flex-shrink:0;box-shadow:0 2px 5px rgba(4,10,22,0.35);">${makeAvatarSVG(f.avatarIdx || idx)}</div>
+              <div class="friend-meta">
+                <span class="friend-name">${esc(f.name)}</span>
+                <span class="friend-sub">${on ? 'Online' : 'Offline'} · ${esc(f.uid)}</span>
+              </div>
+            </div>
+            <div class="friend-acts">
+              <button class="friend-mini-btn invite" data-inv-fr="${idx}">INVITE</button>
+              <button class="friend-mini-btn del" data-del-fr="${idx}">×</button>
+            </div>
+          </div>`;
+      }).join('')
+    : `<div style="text-align:center;font-size:12px;font-weight:800;color:#475569;padding:12px 6px;">No friends yet!<br/>Add a friend by ID below or tap <b>+ Friend</b> in any online game.</div>`;
+
+  openModal(`
+    <div class="modal-title" style="background:#1565c0">👥 Friends & Invites</div>
+    <div class="friend-id-card">
+      <div>
+        <div style="font-size:10px;font-weight:800;color:#475569;">YOUR FRIEND ID</div>
+        <div class="fid-code">${esc(net.myUid)}</div>
+      </div>
+      <button class="small-btn" id="btn-copy-uid">📋 Copy</button>
+    </div>
+    <div class="add-friend-row">
+      <input type="text" id="add-fid-input" maxlength="8" placeholder="Friend ID (e.g. K7M2P9)" />
+      <button class="friend-mini-btn" id="btn-add-fid" style="padding:7px 12px;border-radius:8px;">+ ADD</button>
+    </div>
+    ${invitesHtml || reqsHtml ? `<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">${invitesHtml}${reqsHtml}</div>` : ''}
+    <div class="friends-list">${listHtml}</div>
+    <button class="big-btn orange" id="btn-fr-roomcode" style="margin-top:8px;padding:9px;font-size:13px;">🔑 Use Room Code Instead</button>
+    <button class="modal-close" id="m-close">CLOSE</button>
+  `, '#1565c0', 'cream', { type: 'friends' });
+
+  $('btn-copy-uid').onclick = () => {
+    navigator.clipboard?.writeText(net.myUid).catch(() => {});
+    toast('Copied your Friend ID: ' + net.myUid);
+  };
+  $('btn-add-fid').onclick = () => {
+    const uid = normalizeUid($('add-fid-input').value);
+    if (uid.length < 5) return toast('Enter a valid 6-character Friend ID');
+    if (uid === net.myUid) return toast("That's your own Friend ID!");
+    if (isFriend(uid)) return toast('Already in your friends list!');
+    sendFriendReqTo(uid, uid, 0);
+    $('add-fid-input').value = '';
+  };
+  $('btn-fr-roomcode').onclick = () => { closeModal(); openOnlineLobby(); };
+  $('m-close').onclick = closeModal;
+
+  document.querySelectorAll('[data-inv-yes]').forEach((b) => {
+    b.onclick = () => {
+      const inv = pendingInvites[Number(b.dataset.invYes)];
+      if (inv) { pendingInvites = pendingInvites.filter((i) => i !== inv); refreshFriendsBadge(); showInvitePopup(inv); $('inv-join')?.click(); }
+    };
+  });
+  document.querySelectorAll('[data-inv-no]').forEach((b) => {
+    b.onclick = () => { pendingInvites.splice(Number(b.dataset.invNo), 1); refreshFriendsBadge(); showFriendsModal(); };
+  });
+  document.querySelectorAll('[data-req-yes]').forEach((b) => {
+    b.onclick = () => {
+      const r = pendingFriendReqs[Number(b.dataset.reqYes)];
+      if (r) {
+        addFriendLocal(r.fromUid, r.fromName, r.avatarIdx || 0);
+        net.acceptFriendRequest(r.fromUid);
+        pendingFriendReqs.splice(Number(b.dataset.reqYes), 1);
+        refreshFriendsBadge();
+        showFriendsModal();
+      }
+    };
+  });
+  document.querySelectorAll('[data-req-no]').forEach((b) => {
+    b.onclick = () => { pendingFriendReqs.splice(Number(b.dataset.reqNo), 1); refreshFriendsBadge(); showFriendsModal(); };
+  });
+  document.querySelectorAll('[data-inv-fr]').forEach((b) => {
+    b.onclick = () => { const f = friends[Number(b.dataset.invFr)]; if (f) inviteFriendDirect(f); };
+  });
+  document.querySelectorAll('[data-del-fr]').forEach((b) => {
+    b.onclick = () => {
+      friends.splice(Number(b.dataset.delFr), 1);
+      saveFriends();
+      showFriendsModal();
+    };
+  });
+}
+
+function showProfileModal(firstTime = false) {
+  let pickedAv = localAvatarIdx;
+  const render = () => {
+    openModal(`
+      <div class="modal-title" style="background:#1565c0">${firstTime ? '🎉 Welcome to Business!' : 'Your Profile'}</div>
+      ${firstTime ? `<p style="text-align:center;font-size:12.5px;font-weight:800;color:#1e4f85;margin-bottom:8px;">Enter your player name & pick an avatar to begin!</p>` : ''}
+      <input id="prof-input" type="text" maxlength="14" value="${esc(localProfileName)}" placeholder="Enter your name" style="width:100%;padding:10px;border-radius:10px;border:2px solid #9ab4d2;background:#fff;color:#123c6c;font-size:15px;font-weight:800;" />
+      <div class="avatar-picker">
+        ${Array.from({ length: 7 }, (_, i) => `<button type="button" class="av-opt ${i === pickedAv ? 'sel' : ''}" data-av="${i}">${makeAvatarSVG(i)}</button>`).join('')}
+      </div>
+      <div style="text-align:center;font-size:11px;font-weight:800;color:#475569;margin-bottom:6px;">Your Friend ID: <b style="color:#1565c0;letter-spacing:1.5px;">${esc(net.myUid)}</b></div>
+      <button class="big-btn green" id="prof-save" style="margin-top:6px;">${firstTime ? "LET'S PLAY!" : 'SAVE'}</button>
+    `, '#1565c0', 'cream', { locked: firstTime, type: 'profile' });
+
+    document.querySelectorAll('[data-av]').forEach((b) => {
+      b.onclick = () => {
+        sfx.click();
+        localProfileName = $('prof-input').value.slice(0, 14);
+        pickedAv = Number(b.dataset.av);
+        render();
+      };
+    });
+    $('prof-save').onclick = () => {
+      const v = $('prof-input').value.trim();
+      if (!v) {
+        toast('Please enter your name first!');
+        $('prof-input').focus();
+        return;
+      }
+      localProfileName = v.slice(0, 14);
+      localAvatarIdx = pickedAv;
+      try {
+        localStorage.setItem('biz_player_name', localProfileName);
+        localStorage.setItem('biz_avatar_idx', String(localAvatarIdx));
+      } catch {}
+      $('home-player-name').textContent = localProfileName;
+      $('home-avatar').innerHTML = makeAvatarSVG(localAvatarIdx);
+      closeModal();
+      net.connectSocial({ name: localProfileName, avatarIdx: localAvatarIdx }).then(() => {
+        net.watchFriends(friends.map((f) => f.uid));
+      });
+    };
+  };
+  render();
 }
 
 // ===== EVENT WIRING =====
-$('home-player-name').textContent = localProfileName;
-$('home-profile-chip').onclick = () => {
-  openModal(`
-    <div class="modal-title" style="background:#1565c0">Your Profile Name</div>
-    <input id="prof-input" type="text" maxlength="14" value="${localProfileName}" style="width:100%;padding:10px;border-radius:10px;border:2px solid #ccc;font-size:15px;font-weight:800;" />
-    <button class="big-btn green" id="prof-save" style="margin-top:10px;">SAVE</button>
-  `, '#1565c0', 'cream');
-  $('prof-save').onclick = () => {
-    const v = $('prof-input').value.trim();
-    if (v) {
-      localProfileName = v.slice(0, 14);
-      localStorage.setItem('biz_player_name', localProfileName);
-      $('home-player-name').textContent = localProfileName;
-    }
-    closeModal();
-  };
-};
+$('home-player-name').textContent = localProfileName || 'Set Name';
+$('home-profile-chip').onclick = () => showProfileModal(false);
 
 function showSettingsModal() {
   openModal(`
     <div class="modal-title" style="background:#1565c0">⚙️ Settings</div>
     <div style="display:flex;flex-direction:column;gap:8px;">
       <button class="big-btn green" id="st-update">🔄 Check & Update App (No APK)</button>
+      <button class="big-btn blue" id="st-friends">👥 Friends & Invites</button>
       <button class="big-btn blue" id="st-fair">📋 Recent Events Log</button>
       <button class="big-btn orange" id="st-sound">${sfx.muted ? '🔇 Sound: OFF' : '🔊 Sound: ON'}</button>
-      <button class="big-btn blue" id="st-name">✏️ Edit Profile Name</button>
+      <button class="big-btn blue" id="st-name">✏️ Edit Profile & Avatar</button>
     </div>
     <button class="modal-close" id="m-close">CLOSE</button>
   `, '#1565c0', 'cream');
   $('st-update').onclick = () => showUpdateModal();
+  $('st-friends').onclick = () => showFriendsModal();
   $('st-fair').onclick = () => showFairnessModal();
   $('st-sound').onclick = () => { sfx.setMuted(!sfx.muted); showSettingsModal(); };
-  $('st-name').onclick = () => $('home-profile-chip').click();
+  $('st-name').onclick = () => showProfileModal(false);
   $('m-close').onclick = closeModal;
 }
 
-$('btn-home-groups').onclick = () => { sfx.click(); openOnlineLobby(); };
+$('btn-home-groups').onclick = () => { sfx.click(); showFriendsModal(); };
 $('btn-home-settings').onclick = () => { sfx.click(); showSettingsModal(); };
 $('btn-version-pill').onclick = showUpdateModal;
+$('btn-lobby-invite').onclick = () => { sfx.click(); showFriendsModal(); };
 
 $('btn-resume-save').onclick = () => {
   try {
@@ -1618,6 +2041,7 @@ $('btn-resume-save').onclick = () => {
     if (!saved?.players?.length) return;
     state = saved;
     state.lastBought = null;
+    lastShownBoughtTs = null;
     boardMode = null;
     lastCashById = captureCashMap(state);
     buildBoardDOM();
@@ -1634,7 +2058,7 @@ $('btn-resume-save').onclick = () => {
 $('btn-mode-cpu').onclick = () => { sfx.click(); openLocalLobby('cpu'); };
 $('btn-mode-local').onclick = () => { sfx.click(); openLocalLobby('local'); };
 $('btn-mode-online').onclick = () => { sfx.click(); openOnlineLobby(); };
-$('btn-mode-friends').onclick = () => { sfx.click(); openOnlineLobby(); };
+$('btn-mode-friends').onclick = () => { sfx.click(); showFriendsModal(); };
 
 $('btn-lobby-back').onclick = () => { net.destroy(); showScreen('home'); };
 $('btn-pc-minus').onclick = () => { if (localSetup.count > 2) { localSetup.count--; renderLocalLobby(); } };
@@ -1650,6 +2074,7 @@ $('btn-start-local').onclick = () => {
   }));
   state = createInitialState(cfgs, localSetup.mode);
   lastCashById = captureCashMap(state);
+  lastShownBoughtTs = null;
   boardMode = null;
   buildBoardDOM();
   showScreen('game');
@@ -1674,10 +2099,10 @@ $('tab-join').onclick = () => {
 };
 
 $('btn-create-room').onclick = async () => {
-  const name = $('online-name').value.trim() || localProfileName;
+  const name = $('online-name').value.trim() || localProfileName || 'Host';
   $('online-status').textContent = 'Creating room...';
   try {
-    await net.hostRoom(name);
+    await net.hostRoom(name, localAvatarIdx);
   } catch (err) {
     $('online-status').textContent = '⚠ ' + err.message;
   }
@@ -1690,13 +2115,13 @@ $('btn-copy-code').onclick = () => {
 };
 
 $('btn-join-room').onclick = async () => {
-  const name = $('online-name').value.trim() || localProfileName;
+  const name = $('online-name').value.trim() || localProfileName || 'Player';
   const code = $('join-code-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^QKBIZ(?=[A-Z0-9]{4,})/, '');
   if (code.length < 4) return toast('Enter a valid room code');
   $('join-code-input').value = code;
   $('online-status').textContent = `Connecting to ${code}...`;
   try {
-    await net.joinRoom(code, name);
+    await net.joinRoom(code, name, localAvatarIdx);
   } catch (err) {
     $('online-status').textContent = '⚠ ' + err.message;
   }
@@ -1706,6 +2131,7 @@ $('btn-start-online').onclick = () => {
   if (!net.isHost || net.lobbyPlayers.length < 2) return;
   state = createInitialState(net.lobbyPlayers, 'online');
   lastCashById = captureCashMap(state);
+  lastShownBoughtTs = null;
   boardMode = null;
   buildBoardDOM();
   net.broadcastState(state, []);
@@ -1730,6 +2156,10 @@ $('dice-box').onclick = () => {
 
 function toggleBoardMode(mode) {
   if (!state) return;
+  if (!canActNow()) {
+    toast('You can only use ' + mode.toUpperCase() + ' on your own turn!');
+    return;
+  }
   if (boardMode === mode) {
     boardMode = null;
     renderGame();
@@ -1769,3 +2199,12 @@ if ('serviceWorker' in navigator) {
 buildBoardDOM();
 refreshResumeButton();
 silentUpdateCheck();
+
+// First launch: prompt player to enter their own name (never force "Shubh"!)
+if (!localProfileName) {
+  setTimeout(() => showProfileModal(true), 220);
+} else {
+  net.connectSocial({ name: localProfileName, avatarIdx: localAvatarIdx }).then(() => {
+    net.watchFriends(friends.map((f) => f.uid));
+  });
+}

@@ -1,6 +1,6 @@
 {
-  "version": "4.1.0",
-  "build": 8,
+  "version": "4.2.0",
+  "build": 9,
   "released": "2026-12-30",
-  "notes": "Fixed online room codes (replaced PeerJS WebRTC with reliable TLS MQTT-over-WSS relay with dual-server fallback so Jio/Airtel/4G/5G/WiFi phones connect cleanly & survive app switching), rich dark 3D shadows across the game, upgraded smooth physics 3D dice roll (zero snap, zero shadow clipping), fixed auction self-bidding bug with visible auto-fold, added manual numeric keypad + input for bidding, and added Hold-to-View-Map on Auction, For Sale & Trade."
+  "notes": "Build/Sell/Mortgage/Redeem/Trade strictly restricted to your own turn, Land Bought popup now shows only to the buyer (others get a quick notice without tapping OK), first-launch name prompt + avatar picker (no hardcoded Shubh!), saved Friends list with live online dots, Add Friend (by ID, in lobby, in-game, or post-game), direct 1-tap Room Invites without typing room codes, and graphics polish (BHUBANESWAR single-line fit, dice tray spotlight, crisp labels & shadows)."
 }

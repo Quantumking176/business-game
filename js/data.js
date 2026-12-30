@@ -22,7 +22,7 @@ export const TILES = [
   { id: 0,  type: 'go',       name: 'GO', shortName: 'GO' },
   { id: 1,  type: 'property', name: 'GUWAHATI', shortName: 'GUWAHATI', group: 'brown', price: 60, mortgage: 30, buildCost: 50, rents: [2, 10, 30, 90, 160, 250] },
   { id: 2,  type: 'chest',    name: 'COMMUNITY CHEST', shortName: 'CHEST' },
-  { id: 3,  type: 'property', name: 'BHUBANESWAR', shortName: 'BHUBANESWA\nR', group: 'brown', price: 60, mortgage: 30, buildCost: 50, rents: [4, 20, 60, 180, 320, 450] },
+  { id: 3,  type: 'property', name: 'BHUBANESWAR', shortName: 'BHUBANESWAR', group: 'brown', price: 60, mortgage: 30, buildCost: 50, rents: [4, 20, 60, 180, 320, 450] },
   { id: 4,  type: 'tax',      name: 'INCOME TAX', shortName: 'INCOME TAX', amount: 200 },
   { id: 5,  type: 'station',  name: 'CHENNAI RAILWAY STATION', shortName: 'STATION', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
   { id: 6,  type: 'property', name: 'PANAJI', shortName: 'PANAJI', group: 'lightblue', price: 100, mortgage: 50, buildCost: 50, rents: [6, 30, 90, 270, 400, 550] },
