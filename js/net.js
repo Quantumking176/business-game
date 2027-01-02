@@ -13,6 +13,7 @@ const BROKERS = [
 ];
 
 const TOPIC_NS = 'qkbiz2';
+const ROOM_CLAIM_SETTLE_MS = 900;
 
 function loadMqttJS() {
   if (window.mqtt && typeof window.mqtt.connect === 'function') {
@@ -49,6 +50,16 @@ function randomHex(len = 8) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function randomIndex(max) {
+  const cryptoApi = (typeof globalThis !== 'undefined' && globalThis.crypto) || null;
+  if (!Number.isInteger(max) || max < 1) return 0;
+  if (!cryptoApi?.getRandomValues) return Math.floor(Math.random() * max);
+  const limit = Math.floor(0x100000000 / max) * max;
+  const arr = new Uint32Array(1);
+  do { cryptoApi.getRandomValues(arr); } while (arr[0] >= limit);
+  return arr[0] % max;
+}
+
 function getPersistentClientId() {
   try {
     let id = sessionStorage.getItem('biz_client_id');
@@ -63,9 +74,7 @@ function getPersistentClientId() {
 }
 
 export function normalizeRoomCode(raw = '') {
-  let code = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (code.startsWith('QKBIZ') && code.length > 5) code = code.slice(5);
-  return code;
+  return String(raw || '').trim().replace(/\D/g, '');
 }
 
 export function normalizeUid(raw = '') {
@@ -83,7 +92,7 @@ export function generateCode(len = 5) {
 }
 
 export function generateRoomCode() {
-  return generateCode(5);
+  return String(randomIndex(10));
 }
 
 export function getOrCreatePlayerUid() {
@@ -143,6 +152,54 @@ export class NetManager {
       presence: `${TOPIC_NS}/user/${uid}/presence`,
       inbox: `${TOPIC_NS}/user/${uid}/inbox`,
     };
+  }
+
+  async _claimAvailableRoomCode(client, candidates, myGen) {
+    const owners = new Map(candidates.map((code) => [code, null]));
+    const codeByTopic = new Map(candidates.map((code) => [this._topics(code).status, code]));
+    const topics = [...codeByTopic.keys()];
+    const onMessage = (topic, buffer) => {
+      const code = codeByTopic.get(topic);
+      if (code == null) return;
+      let status;
+      try { status = JSON.parse(buffer.toString()); } catch { return; }
+      const age = Date.now() - Number(status?.ts);
+      owners.set(code, status?.alive && status?.hostClientId && Number.isFinite(status.ts) && age >= -5000 && age <= 30000
+        ? status.hostClientId
+        : null);
+    };
+
+    client.on('message', onMessage);
+    try {
+      await new Promise((resolve, reject) => {
+        client.subscribe(topics, { qos: 0 }, (err) => err ? reject(err) : resolve());
+      });
+      await new Promise((resolve) => setTimeout(resolve, ROOM_CLAIM_SETTLE_MS));
+      if (myGen !== this._sessionGen) throw new Error('Cancelled');
+
+      let available = candidates.filter((code) => !owners.get(code));
+      while (available.length) {
+        const code = available.splice(randomIndex(available.length), 1)[0];
+        owners.set(code, this.clientId);
+        this._publishJSON(client, this._topics(code).status, {
+          alive: true,
+          claiming: true,
+          roomCode: code,
+          hostClientId: this.clientId,
+          count: 1,
+          inGame: false,
+          ts: Date.now(),
+        }, { retain: true, qos: 0 });
+        await new Promise((resolve) => setTimeout(resolve, ROOM_CLAIM_SETTLE_MS));
+        if (myGen !== this._sessionGen) throw new Error('Cancelled');
+        if (owners.get(code) === this.clientId) return code;
+        available = available.filter((candidate) => !owners.get(candidate));
+      }
+      return null;
+    } finally {
+      client.removeListener('message', onMessage);
+      try { client.unsubscribe(topics); } catch {}
+    }
   }
 
   _clearTimers() {
@@ -384,24 +441,38 @@ export class NetManager {
     if (myGen !== this._sessionGen) throw new Error('Cancelled');
 
     let client = null;
+    let roomCode = null;
     let lastErr = null;
     for (let i = 0; i < BROKERS.length; i++) {
+      let brokerClient = null;
       try {
         this.cb.onStatus?.(`Connecting to ${BROKERS[i].name} relay...`);
-        client = await this._connectBroker(BROKERS[i], 6000, 'ht');
+        brokerClient = await this._connectBroker(BROKERS[i], 6000, 'ht');
+        if (myGen !== this._sessionGen) { try { brokerClient.end(true); } catch {} throw new Error('Cancelled'); }
+        const candidates = Array.from({ length: 10 }, (_, digit) => String(digit))
+          .filter((code) => Number(code) % BROKERS.length === i);
+        roomCode = await this._claimAvailableRoomCode(brokerClient, candidates, myGen);
+        if (!roomCode) {
+          try { brokerClient.end(true); } catch {}
+          lastErr = new Error(`No free one-digit room code on ${BROKERS[i].name}.`);
+          continue;
+        }
+        client = brokerClient;
         this.brokerIdx = i;
         break;
       } catch (err) {
+        try { brokerClient?.end(true); } catch {}
+        if (err?.message === 'Cancelled') throw err;
         lastErr = err;
       }
     }
-    if (!client) throw lastErr || new Error('No multiplayer server reachable. Check internet.');
+    if (!client) throw lastErr || new Error('All one-digit room codes are in use. Try again later.');
     if (myGen !== this._sessionGen) { try { client.end(true); } catch {} throw new Error('Cancelled'); }
 
     this.client = client;
     this.isHost = true;
     this.inGame = false;
-    this.roomCode = generateRoomCode();
+    this.roomCode = roomCode;
     this.myPlayerId = 'p0';
     this.stateSeq = 0;
     this.lobbyPlayers = [{
@@ -567,27 +638,21 @@ export class NetManager {
     this.destroy();
     const myGen = this._sessionGen;
     const code = normalizeRoomCode(rawCode);
-    if (code.length < 4) throw new Error('Enter a valid room code.');
+    if (!/^\d$/.test(code)) throw new Error('Enter a one-digit room code.');
 
     await loadMqttJS();
     if (myGen !== this._sessionGen) throw new Error('Cancelled');
 
-    let lastErr = null;
-    for (let i = 0; i < BROKERS.length; i++) {
-      try {
-        this.cb.onStatus?.(i === 0
-          ? `Looking for room ${code}...`
-          : `Checking backup server for ${code}...`);
-        const joined = await this._tryJoinOnBroker(BROKERS[i], code, playerName, avatarIdx, myGen, i === 0 ? 6000 : 6500);
-        this.brokerIdx = i;
-        return joined;
-      } catch (err) {
-        if (err?.message === 'Cancelled' || /full|already started/i.test(err?.message || '')) throw err;
-        lastErr = err;
-      }
+    const brokerIdx = Number(code) % BROKERS.length;
+    this.cb.onStatus?.(`Looking for room ${code} on ${BROKERS[brokerIdx].name}...`);
+    try {
+      const joined = await this._tryJoinOnBroker(BROKERS[brokerIdx], code, playerName, avatarIdx, myGen, 6500);
+      this.brokerIdx = brokerIdx;
+      return joined;
+    } catch (err) {
+      this.cb.onError?.(err?.message || `Could not join room ${code}.`);
+      throw err || new Error(`Room ${code} not found. Check the code and ask the host to keep the room open.`);
     }
-    this.cb.onError?.(lastErr?.message || `Could not join room ${code}.`);
-    throw lastErr || new Error(`Room ${code} not found. Check the code and ask host to keep the room open.`);
   }
 
   _handleHostData(msg) {

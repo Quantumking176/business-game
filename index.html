@@ -115,7 +115,7 @@
       <div id="lobby-online-panel" class="lobby-panel hidden">
         <!-- Quick 1-row Join by Code (no tabs!) -->
         <div class="join-bar" id="online-join-bar">
-          <input type="text" id="join-code-input" maxlength="12" placeholder="Enter Room Code" autocomplete="off" />
+          <input type="text" id="join-code-input" maxlength="1" inputmode="numeric" pattern="[0-9]" placeholder="1-digit code" autocomplete="off" aria-label="One-digit room code" />
           <button class="join-bar-btn" id="btn-join-room">JOIN</button>
         </div>
 

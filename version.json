@@ -1,6 +1,6 @@
 {
-  "version": "4.5.3",
-  "build": 15,
+  "version": "4.5.4",
+  "build": 16,
   "released": "2027-01-02",
-  "notes": "Dice use shuffled balanced 36-pair cycles. Player turns have a 60-second timeout with automatic roll, auction, debt recovery, and bankruptcy handling."
+  "notes": "Balanced dice and 60-second turns; online rooms now use single-digit numeric codes with collision-aware relay assignment."
 }

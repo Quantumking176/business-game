@@ -48,7 +48,7 @@ import {
   burstParticles,
   launchVictoryConfetti,
 } from './fx.js';
-import { NetManager, normalizeUid } from './net.js';
+import { NetManager, normalizeRoomCode, normalizeUid } from './net.js';
 import { fairInt } from './rng.js';
 import { sfx } from './sound.js';
 import { checkForUpdate, applyUpdate, fetchLocalManifest, isAndroidApp } from './updater.js';
@@ -2027,8 +2027,8 @@ async function openOnlineLobby({ autoHost = false, keepRoom = false } = {}) {
 }
 
 async function joinRoomByCode(rawCode, label = '') {
-  const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^QKBIZ(?=[A-Z0-9]{4,})/, '');
-  if (code.length < 4) { toast('Enter a valid room code'); return false; }
+  const code = normalizeRoomCode(rawCode);
+  if (!/^\d$/.test(code)) { toast('Enter a one-digit room code'); return false; }
   await openOnlineLobby({ autoHost: false, keepRoom: false });
   $('join-code-input').value = code;
   $('online-status').textContent = label ? `Joining ${label}'s room...` : `Connecting to ${code}...`;
@@ -2438,6 +2438,10 @@ $('btn-copy-code').onclick = () => {
 $('btn-join-room').onclick = () => {
   joinRoomByCode($('join-code-input').value);
 };
+$('join-code-input').addEventListener('input', (event) => {
+  const input = event.currentTarget;
+  input.value = normalizeRoomCode(input.value).slice(0, 1);
+});
 
 $('btn-start-online').onclick = () => {
   if (!net.isHost || net.lobbyPlayers.length < 2) return;
