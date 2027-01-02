@@ -1277,6 +1277,15 @@ html, body {
   letter-spacing: 0.2px;
   text-shadow: 0 2px 5px rgba(4, 10, 22, 0.72);
 }
+.turn-timer {
+  min-height: 14px;
+  color: #ffe866;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  text-shadow: 0 1px 4px rgba(4, 10, 22, 0.7);
+}
+.turn-timer.urgent { color: #ff9993; }
 .turn-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .act-btn {
   border: 2px solid #ffffff;

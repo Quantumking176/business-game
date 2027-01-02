@@ -28,20 +28,58 @@ export function fairInt(max) {
   return { value: r % max, raw: r };
 }
 
+function allDicePairs() {
+  const pairs = [];
+  for (let die1 = 1; die1 <= 6; die1++) {
+    for (let die2 = 1; die2 <= 6; die2++) pairs.push([die1, die2]);
+  }
+  return pairs;
+}
+
 /**
- * Rolls two fair 6-sided dice and returns full audit info.
+ * Randomly draws without replacement from all ordered dice pairs. This is
+ * equivalent to a freshly shuffled 36-pair cycle, while game state stores only
+ * pairs already used so online clients cannot inspect future rolls.
  */
-export function rollFairDice() {
-  const d1 = fairInt(6);
-  const d2 = fairInt(6);
+export function rollBalancedDice(state) {
+  if (!state || typeof state !== 'object') throw new Error('Game state is required');
+
+  const allPairs = allDicePairs();
+  let used = state.diceCycleUsed;
+  const usedKeys = Array.isArray(used)
+    ? used.filter((pair) => Array.isArray(pair) && pair.length === 2)
+      .map((pair) => `${pair[0]}:${pair[1]}`)
+    : [];
+  const validUsed = Array.isArray(used) && used.length <= 36 && used.every((pair) =>
+    Array.isArray(pair) && pair.length === 2 && pair.every((n) => Number.isInteger(n) && n >= 1 && n <= 6)
+  ) && new Set(usedKeys).size === used.length;
+  if (!validUsed) used = [];
+
+  let cycleNumber = Number.isInteger(state.diceCycleNumber) && state.diceCycleNumber > 0
+    ? state.diceCycleNumber
+    : 1;
+  if (used.length === 36) {
+    used = [];
+    cycleNumber += 1;
+  }
+  const usedSet = new Set(used.map(([die1, die2]) => `${die1}:${die2}`));
+  const remaining = allPairs.filter(([die1, die2]) => !usedSet.has(`${die1}:${die2}`));
+  const draw = fairInt(remaining.length);
+  const [die1, die2] = remaining[draw.value];
+  used = [...used, [die1, die2]];
+  state.diceCycleUsed = used;
+  state.diceCycleNumber = cycleNumber;
+  const cyclePosition = used.length;
   return {
-    die1: d1.value + 1,
-    die2: d2.value + 1,
-    total: d1.value + d2.value + 2,
-    isDouble: d1.value === d2.value,
-    raw1: '0x' + d1.raw.toString(16).padStart(8, '0'),
-    raw2: '0x' + d2.raw.toString(16).padStart(8, '0'),
-    source: (typeof window !== 'undefined' && window.crypto?.getRandomValues) ? 'CSPRNG' : 'PRNG',
+    die1,
+    die2,
+    total: die1 + die2,
+    isDouble: die1 === die2,
+    raw1: '0x' + draw.raw.toString(16).padStart(8, '0'),
+    raw2: `remaining-${remaining.length}`,
+    source: 'BALANCED-36-CYCLE',
+    cycle: cycleNumber,
+    cyclePosition,
     ts: Date.now(),
   };
 }

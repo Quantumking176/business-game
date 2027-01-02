@@ -10,7 +10,7 @@ import {
   JAIL_FINE,
   PLAYER_STYLES,
 } from './data.js';
-import { rollFairDice, fairShuffle, fairInt } from './rng.js';
+import { rollBalancedDice, fairShuffle, fairInt } from './rng.js';
 
 export function createInitialState(playersConfig, mode = 'local') {
   const players = playersConfig.map((p, idx) => ({
@@ -61,6 +61,9 @@ export function createInitialState(playersConfig, mode = 'local') {
     totalRolls: 0,
     winnerId: null,
     seq: 1,
+    turnStartedAt: Date.now(),
+    diceCycleUsed: [],
+    diceCycleNumber: 1,
   };
 }
 
@@ -401,7 +404,7 @@ export function performRoll(state) {
   if (!player || player.bankrupt) return events;
   if (player.cash < 0) return events; // must reach ₹0+ first!
 
-  const roll = rollFairDice();
+  const roll = rollBalancedDice(state);
   state.lastDice = roll;
   state.totalRolls += 1;
   state.diceStats[roll.die1] = (state.diceStats[roll.die1] || 0) + 1;
@@ -548,6 +551,7 @@ export function startAuction(state) {
     activeIds,
     foldedIds: [],
     bidderIdx: 0,
+    bidStartedAt: Date.now(),
     highBid: 0,
     highBidderId: null,
     history: [],
@@ -597,6 +601,7 @@ export function placeAuctionBid(state, playerId, amount) {
     return true;
   }
   a.bidderIdx = (a.bidderIdx + 1) % a.activeIds.length;
+  a.bidStartedAt = Date.now();
   return true;
 }
 
@@ -630,6 +635,7 @@ export function foldAuction(state, playerId, { auto = false, reason = '' } = {})
     return true;
   }
   a.bidderIdx = a.bidderIdx % a.activeIds.length;
+  a.bidStartedAt = Date.now();
   return true;
 }
 
@@ -773,6 +779,7 @@ export function advanceTurn(state, force = false) {
     }
   }
   state.phase = 'roll';
+  state.turnStartedAt = Date.now();
   return true;
 }
 

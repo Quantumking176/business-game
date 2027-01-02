@@ -60,6 +60,10 @@ let state = null;
 let lastCashById = new Map();
 let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
+const TURN_LIMIT_MS = 60_000;
+let timedTurnKey = null;
+let timedRollKey = null;
+let timedAuctionKey = null;
 let botTimer = null;
 let savedBadgeTimer = null;
 let lastShownBoughtTs = null;
@@ -224,6 +228,124 @@ function captureCashMap(s) {
 
 function getPlayerCardEl(pid) {
   return document.querySelector(`.player-card[data-pid="${pid}"]`);
+}
+
+function getTurnClockKey() {
+  if (!state) return '';
+  const cp = currentPlayer(state);
+  return cp ? `${state.turnNumber || 0}:${cp.id}:${state.turnStartedAt || 0}` : '';
+}
+
+function isTurnClockAuthority() {
+  return !!state && (state.mode !== 'online' || net.isHost);
+}
+
+function formatClock(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+function continueTimedTurn(key) {
+  if (!state || !isTurnClockAuthority() || key !== getTurnClockKey() || isAnimating) return;
+  const cp = currentPlayer(state);
+  if (!cp || cp.bankrupt || state.phase === 'gameover' || state.phase === 'auction') return;
+
+  boardMode = null;
+  if (state.pendingCard) {
+    closeModal();
+    handleIntent(cp.id, 'DISMISS_CARD');
+    return;
+  }
+  if (state.phase === 'buy' && state.pendingBuy != null) {
+    closeModal();
+    handleIntent(cp.id, 'START_AUCTION');
+    return;
+  }
+  if (cp.cash < 0) {
+    const sellable = getSellableTiles(state, cp.id)
+      .sort((a, b) => (TILES[b].buildCost || 0) - (TILES[a].buildCost || 0));
+    if (sellable.length) {
+      handleIntent(cp.id, 'SELL', { tileId: sellable[0] });
+      return;
+    }
+    const mortgageable = getMortgageableTiles(state, cp.id)
+      .sort((a, b) => TILES[b].mortgage - TILES[a].mortgage);
+    if (mortgageable.length) {
+      handleIntent(cp.id, 'MORTGAGE', { tileId: mortgageable[0] });
+      return;
+    }
+    closeModal();
+    handleIntent(cp.id, 'BANKRUPT');
+    return;
+  }
+  if (state.phase === 'roll') {
+    closeModal();
+    if (timedRollKey === key) handleIntent(cp.id, 'AUTO_END_TURN');
+    else {
+      timedRollKey = key;
+      handleIntent(cp.id, 'ROLL');
+    }
+    return;
+  }
+  if (state.phase === 'end') {
+    closeModal();
+    handleIntent(cp.id, 'AUTO_END_TURN');
+  }
+}
+
+function updateTurnClock() {
+  const el = $('turn-timer');
+  if (!el) return;
+  const gameVisible = $('screen-game')?.classList.contains('active');
+  if (!state || !gameVisible || state.phase === 'gameover') {
+    el.textContent = '';
+    el.classList.remove('urgent');
+    if (!state) {
+      timedTurnKey = null;
+      timedRollKey = null;
+      timedAuctionKey = null;
+    }
+    return;
+  }
+
+  if (!Number.isFinite(state.turnStartedAt) || state.turnStartedAt <= 0) {
+    state.turnStartedAt = Date.now();
+    if (state.mode === 'online' && net.isHost) net.broadcastState(state, []);
+  }
+
+  if (state.phase === 'auction' && state.auction) {
+    const auction = state.auction;
+    if (!Number.isFinite(auction.bidStartedAt) || auction.bidStartedAt <= 0) {
+      auction.bidStartedAt = Date.now();
+      if (state.mode === 'online' && net.isHost) net.broadcastState(state, []);
+    }
+    const bidderId = auction.activeIds[auction.bidderIdx];
+    if (!bidderId) return;
+    const bidder = getPlayer(state, bidderId);
+    const remaining = TURN_LIMIT_MS - (Date.now() - auction.bidStartedAt);
+    el.textContent = `${bidder?.name || 'Bidder'} · ${formatClock(remaining)}`;
+    el.classList.toggle('urgent', remaining <= 10_000);
+    const auctionKey = `${getTurnClockKey()}:${auction.tileId}:${bidderId}:${auction.bidStartedAt}`;
+    if (remaining <= 0 && isTurnClockAuthority() && !isAnimating && timedAuctionKey !== auctionKey) {
+      timedAuctionKey = auctionKey;
+      handleIntent(bidderId, 'AUCTION_TIMEOUT_FOLD');
+    }
+    return;
+  }
+
+  const remaining = TURN_LIMIT_MS - (Date.now() - state.turnStartedAt);
+  el.textContent = timedTurnKey === getTurnClockKey() && remaining <= 0
+    ? 'Time up · resolving turn…'
+    : `Turn · ${formatClock(remaining)}`;
+  el.classList.toggle('urgent', remaining <= 10_000);
+  if (remaining <= 0 && isTurnClockAuthority()) {
+    const key = getTurnClockKey();
+    if (timedTurnKey !== key) {
+      timedTurnKey = key;
+      timedRollKey = null;
+    }
+    continueTimedTurn(key);
+  }
 }
 
 // ===== HELPERS =====
@@ -404,6 +526,9 @@ function handleIntent(actorId, action, payload = {}) {
     if (hadAuc && !state.auction && state.lastBought) {
       events.push({ type: 'buy', tileId: state.lastBought.tileId, playerId: state.lastBought.playerId });
     }
+  } else if (action === 'AUCTION_TIMEOUT_FOLD') {
+    if (state.auction?.activeIds?.[state.auction.bidderIdx] !== actorId) return;
+    foldAuction(state, actorId, { auto: true, reason: '60-second bid limit reached' });
   } else if (action === 'DISMISS_BOUGHT') {
     if (state.lastBought && (actorId === state.lastBought.playerId || net.isHost)) {
       state.lastBought = null;
@@ -450,6 +575,9 @@ function handleIntent(actorId, action, payload = {}) {
       toast('Cash is negative! Sell, mortgage, or trade to reach ₹0+ first.');
       return;
     }
+  } else if (action === 'AUTO_END_TURN') {
+    if (cp.id !== actorId) return;
+    advanceTurn(state, true);
   } else if (action === 'DISMISS_CARD') {
     dismissCard(state);
   }
@@ -472,6 +600,7 @@ function pauseCardForReading(deck, text) {
     const isChance = deck === 'chance';
     const cp = currentPlayer(state);
     const isBot = state?.mode !== 'online' && !!cp?.isBot;
+    let turnExpiryPoll = null;
     openModal(`
       <div class="modal-title">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
       <div class="card-inner-frame ${isChance ? '' : 'chest'}">
@@ -484,6 +613,7 @@ function pauseCardForReading(deck, text) {
     const finish = () => {
       if (done) return;
       done = true;
+      if (turnExpiryPoll) clearInterval(turnExpiryPoll);
       closeModal();
       if (state) state.pendingCard = null;
       resolve();
@@ -493,6 +623,9 @@ function pauseCardForReading(deck, text) {
     // Give bots & remote online viewers a generous pause to read the card before the pawn moves
     const autoRead = isBot || (state?.mode === 'online' && cp?.id !== net.myPlayerId);
     if (autoRead) setTimeout(finish, 2900);
+    turnExpiryPoll = setInterval(() => {
+      if (timedTurnKey && timedTurnKey === getTurnClockKey()) finish();
+    }, 250);
   });
 }
 
@@ -1707,7 +1840,7 @@ async function silentUpdateCheck() {
   } catch {}
 }
 
-// ===== FAIR BOT AI (exact same crypto-RNG dice — ZERO bias, relaxed readable pacing!) =====
+// ===== FAIR BOT AI (balanced-cycle dice, relaxed readable pacing) =====
 function scheduleBotIfNeeded() {
   clearTimeout(botTimer);
   if (!state || isAnimating || state.phase === 'gameover') return;
@@ -2370,6 +2503,9 @@ $('btn-mortgage').onclick = () => toggleBoardMode('mortgage');
 $('btn-redeem').onclick = () => toggleBoardMode('redeem');
 $('btn-trade').onclick = showTradeModal;
 $('btn-mode-cancel').onclick = () => { boardMode = null; renderGame(); };
+
+setInterval(updateTurnClock, 1000);
+document.addEventListener('visibilitychange', updateTurnClock);
 
 // Register Service Worker & check OTA updates on launch
 if ('serviceWorker' in navigator) {

@@ -1,6 +1,6 @@
 {
-  "version": "4.5.2",
-  "build": 14,
+  "version": "4.5.3",
+  "build": 15,
   "released": "2027-01-02",
-  "notes": "Fixed pawn movement appearing ahead of the dice animation, clarified mortgage/redeem choices, enlarged property ownership colors, and raised the bankruptcy button slightly."
+  "notes": "Dice use shuffled balanced 36-pair cycles. Player turns have a 60-second timeout with automatic roll, auction, debt recovery, and bankruptcy handling."
 }
