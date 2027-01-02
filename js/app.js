@@ -817,15 +817,25 @@ function getHighlightedTiles() {
 function onTileClick(tileId) {
   sfx.click();
   if (boardMode && state) {
-    const allowed = getHighlightedTiles();
-    if (!allowed.includes(tileId)) {
-      toast('Not eligible for ' + boardMode.toUpperCase());
+    if (!canActNow()) {
+      boardMode = null;
+      closeModal();
+      renderGame();
       return;
     }
-    if (boardMode === 'build') dispatch('BUILD', { tileId });
-    else if (boardMode === 'sell') dispatch('SELL', { tileId });
-    else if (boardMode === 'mortgage') dispatch('MORTGAGE', { tileId });
-    else if (boardMode === 'redeem') dispatch('REDEEM', { tileId });
+    const selectedMode = boardMode;
+    const allowed = getHighlightedTiles();
+    if (!allowed.includes(tileId)) {
+      toast('Not eligible for ' + selectedMode.toUpperCase());
+      return;
+    }
+    boardMode = null;
+    closeModal();
+    renderGame();
+    if (selectedMode === 'build') dispatch('BUILD', { tileId });
+    else if (selectedMode === 'sell') dispatch('SELL', { tileId });
+    else if (selectedMode === 'mortgage') dispatch('MORTGAGE', { tileId });
+    else if (selectedMode === 'redeem') dispatch('REDEEM', { tileId });
     return;
   }
   showTileDeed(tileId);
@@ -834,13 +844,16 @@ function onTileClick(tileId) {
 // ===== GAME RENDERING (preserves smooth counter roll-ups & persistent pawns) =====
 function renderGame(prevCashMap = null) {
   if (!state) return;
-  const highlights = getHighlightedTiles();
   const cp = currentPlayer(state);
   const myTurn = canActNow();
+  if (!myTurn && boardMode) boardMode = null;
+  let highlights = getHighlightedTiles();
+  if (boardMode && !highlights.length) {
+    boardMode = null;
+    highlights = [];
+  }
   const board = $('board');
   const mortgageMode = boardMode === 'mortgage' || boardMode === 'redeem';
-
-  if (!myTurn && boardMode) boardMode = null;
 
   // Turn-only action buttons (BUILD, SELL, MORTGAGE, REDEEM, TRADE)
   ['build', 'sell', 'mortgage', 'redeem'].forEach((m) => {
@@ -2457,6 +2470,12 @@ function toggleBoardMode(mode) {
     return;
   }
   boardMode = mode;
+  if (!getHighlightedTiles().length) {
+    boardMode = null;
+    renderGame();
+    toast(`No land available to ${mode.toUpperCase()}.`);
+    return;
+  }
   renderGame();
   const hints = {
     build: { title: 'BUILD', text: 'To BUILD a House or Hotel, tap on highlighted land on the board.<br/><small>Note: You need to own all properties under the same coloured group to build. They must be built symmetrically.</small>', icon: SVG_ICONS.house },

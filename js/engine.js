@@ -430,7 +430,9 @@ export function performRoll(state) {
       player.pos = newPos;
       events.push({ type: 'move', playerId: player.id, from: oldPos, to: newPos });
       applyLanding(state, player, newPos, events);
-      state.phase = 'end'; // no extra turn after jail escape
+      // Jail doubles release the player but do not grant an extra roll. Keep a
+      // pending purchase (or other landing decision) intact before ending.
+      if (state.phase === 'roll') state.phase = 'end';
     } else {
       player.jailTurns += 1;
       if (player.jailTurns >= 3) {

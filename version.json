@@ -1,6 +1,6 @@
 {
-  "version": "4.5.5",
-  "build": 17,
+  "version": "4.5.6",
+  "build": 18,
   "released": "2027-01-02",
-  "notes": "Balanced dice; automatic turn passing after chance end or 60-second timeout; rejoin in-progress rooms with one-digit codes."
+  "notes": "Fixed mortgage mode cleanup and jail-double purchases; automatic turn passing and in-progress room rejoining."
 }
