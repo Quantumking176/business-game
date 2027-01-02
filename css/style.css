@@ -808,19 +808,39 @@ html, body {
 }
 
 .house-pip {
-  width: 1.25cqw;
-  height: 1.25cqw;
-  background: #1bf058;
-  border: 0.2cqw solid #ffffff;
-  border-radius: 0.22cqw;
+  width: 2.65cqw;
+  height: 2.8cqw;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding-bottom: 0.16cqw;
+  color: #ffffff;
+  font-size: 1.65cqw;
+  font-weight: 1000;
+  line-height: 1;
+  text-shadow: 0 0.13cqw 0.18cqw rgba(0, 45, 12, 0.8);
+  background: linear-gradient(145deg, #38ff71, #08a83a 72%);
+  border: 0.22cqw solid #ffffff;
+  clip-path: polygon(50% 0, 100% 38%, 88% 38%, 88% 100%, 12% 100%, 12% 38%, 0 38%);
+  filter: drop-shadow(0 0.18cqw 0.22cqw rgba(4, 28, 11, 0.72));
   animation: houseDrop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .hotel-pip {
-  width: 1.95cqw;
-  height: 1.65cqw;
-  background: #ff2a2a;
-  border: 0.2cqw solid #ffffff;
-  border-radius: 0.25cqw;
+  width: 2.9cqw;
+  height: 2.55cqw;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: #ffffff;
+  font-size: 1.75cqw;
+  font-weight: 1000;
+  line-height: 1;
+  text-shadow: 0 0.12cqw 0.18cqw rgba(58, 0, 0, 0.85);
+  background: linear-gradient(150deg, #ff6868, #d30024 75%);
+  border: 0.25cqw solid #ffffff;
+  border-radius: 0.55cqw 0.55cqw 0.28cqw 0.28cqw;
+  box-shadow: 0 0.18cqw 0.2cqw rgba(53, 0, 0, 0.68);
   animation: houseDrop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes houseDrop {

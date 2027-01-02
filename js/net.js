@@ -127,6 +127,8 @@ export class NetManager {
     this.stateSeq = 0;
     this.lastRecvSeq = 0;
     this.brokerIdx = 0;
+    this.clockOffsetMs = 0;
+    this.clockOffsetReady = false;
     this._hbTimer = null;
     this._visHandler = null;
     this._sessionGen = 0;
@@ -228,6 +230,8 @@ export class NetManager {
     this.lastState = null;
     this.stateSeq = 0;
     this.lastRecvSeq = 0;
+    this.clockOffsetMs = 0;
+    this.clockOffsetReady = false;
     if (oldClient) {
       try {
         if (wasHost && oldCode && oldClient.connected) {
@@ -684,6 +688,7 @@ export class NetManager {
             seq: this.stateSeq,
             state: this.lastState,
             events: [],
+            serverTs: Date.now(),
           });
         }
         return;
@@ -744,6 +749,13 @@ export class NetManager {
         if (msg.seq <= this.lastRecvSeq) return;
         this.lastRecvSeq = msg.seq;
       }
+      if (Number.isFinite(msg.serverTs)) {
+        const sample = msg.serverTs - Date.now();
+        this.clockOffsetMs = this.clockOffsetReady
+          ? this.clockOffsetMs * 0.75 + sample * 0.25
+          : sample;
+        this.clockOffsetReady = true;
+      }
       this.inGame = true;
       this.lastState = msg.state;
       this.cb.onStateUpdate?.(msg.state, msg.events || []);
@@ -770,6 +782,7 @@ export class NetManager {
       seq: this.stateSeq,
       state,
       events,
+      serverTs: Date.now(),
     });
   }
 

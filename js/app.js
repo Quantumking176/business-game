@@ -60,6 +60,7 @@ let state = null;
 let lastCashById = new Map();
 let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
+let animationDepth = 0;
 const TURN_LIMIT_MS = 60_000;
 let timedTurnKey = null;
 let timedAuctionKey = null;
@@ -244,13 +245,24 @@ function formatClock(ms) {
   return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
+function gameClockNow() {
+  if (state?.mode === 'online' && !net.isHost && net.clockOffsetReady) {
+    return Date.now() + net.clockOffsetMs;
+  }
+  return Date.now();
+}
+
 function timeoutTimedTurn(key) {
   if (!state || !isTurnClockAuthority() || key !== getTurnClockKey() || isAnimating) return;
   const cp = currentPlayer(state);
   if (!cp || cp.bankrupt || state.phase === 'gameover' || state.phase === 'auction') return;
 
-  boardMode = null;
+  clearBoardMode();
   closeModal();
+  if (cp.cash < 0) {
+    handleIntent(cp.id, 'BANKRUPT');
+    return;
+  }
   handleIntent(cp.id, 'AUTO_END_TURN');
 }
 
@@ -269,20 +281,20 @@ function updateTurnClock() {
   }
 
   if (!Number.isFinite(state.turnStartedAt) || state.turnStartedAt <= 0) {
-    state.turnStartedAt = Date.now();
+    state.turnStartedAt = gameClockNow();
     if (state.mode === 'online' && net.isHost) net.broadcastState(state, []);
   }
 
   if (state.phase === 'auction' && state.auction) {
     const auction = state.auction;
     if (!Number.isFinite(auction.bidStartedAt) || auction.bidStartedAt <= 0) {
-      auction.bidStartedAt = Date.now();
+      auction.bidStartedAt = gameClockNow();
       if (state.mode === 'online' && net.isHost) net.broadcastState(state, []);
     }
     const bidderId = auction.activeIds[auction.bidderIdx];
     if (!bidderId) return;
     const bidder = getPlayer(state, bidderId);
-    const remaining = TURN_LIMIT_MS - (Date.now() - auction.bidStartedAt);
+    const remaining = TURN_LIMIT_MS - (gameClockNow() - auction.bidStartedAt);
     el.textContent = `${bidder?.name || 'Bidder'} · ${formatClock(remaining)}`;
     el.classList.toggle('urgent', remaining <= 10_000);
     const auctionKey = `${getTurnClockKey()}:${auction.tileId}:${bidderId}:${auction.bidStartedAt}`;
@@ -293,7 +305,7 @@ function updateTurnClock() {
     return;
   }
 
-  const remaining = TURN_LIMIT_MS - (Date.now() - state.turnStartedAt);
+  const remaining = TURN_LIMIT_MS - (gameClockNow() - state.turnStartedAt);
   el.textContent = timedTurnKey === getTurnClockKey() && remaining <= 0
     ? 'Time up · passing turn…'
     : `Turn · ${formatClock(remaining)}`;
@@ -386,7 +398,20 @@ function peekButtonHTML() {
 }
 
 let modalLocked = false;
+function clearBoardMode() {
+  if (!boardMode) return;
+  boardMode = null;
+  $('mode-banner')?.classList.add('hidden');
+  $('board')?.querySelectorAll('.mode-dimmed, .highlighted').forEach((el) => {
+    el.classList.remove('mode-dimmed', 'highlighted');
+  });
+  ['build', 'sell', 'mortgage', 'redeem'].forEach((mode) => {
+    $(`btn-${mode}`)?.classList.remove('mode-on');
+  });
+}
+
 function openModal(html, borderColor = '#ef6c00', extraClass = '', opts = {}) {
+  if (boardMode && opts.type !== 'board-mode') clearBoardMode();
   if (peekCleanup) { peekCleanup(); peekCleanup = null; }
   activeModalType = opts.type || null;
   modalLocked = !!opts.locked;
@@ -432,6 +457,8 @@ function canActNow() {
 function dispatch(action, payload = {}) {
   sfx.click();
   if (!state) return;
+  const boardAction = ({ build: 'BUILD', sell: 'SELL', mortgage: 'MORTGAGE', redeem: 'REDEEM' })[boardMode];
+  if (boardMode && action !== boardAction) clearBoardMode();
   if (state.mode === 'online' && !net.isHost) {
     net.sendAction(action, payload);
     return;
@@ -442,7 +469,7 @@ function dispatch(action, payload = {}) {
 
 // Authoritative action processor (runs locally OR on online host)
 function handleIntent(actorId, action, payload = {}) {
-  if (!state) return;
+  if (!state || (isAnimating && action !== 'DISMISS_BOUGHT')) return;
   const prevCash = captureCashMap(state);
   const cp = currentPlayer(state);
   const events = [];
@@ -587,6 +614,7 @@ function pauseCardForReading(deck, text) {
 }
 
 async function handleEvents(events = [], prevCash = null) {
+  const eventState = state;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Immediately close auction popup once state.auction is cleared (works on host, clients & bots)
@@ -614,17 +642,20 @@ async function handleEvents(events = [], prevCash = null) {
     applyLiveCash(pid, cur + delta);
   };
 
-  isAnimating = events.some((e) => e.type === 'dice' || e.type === 'move' || e.type === 'jailMove' || e.type === 'card' || e.type === 'notice' || e.type === 'tradeResult');
+  const hasVisualEvents = events.length > 0;
+  if (hasVisualEvents) animationDepth++;
+  isAnimating = animationDepth > 0;
   let goAlreadyAnimated = false;
 
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i];
-    const nextEv = events[i + 1];
+  try {
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      const nextEv = events[i + 1];
 
-    if (ev.type === 'dice') {
-      await animateDice3D(ev.roll.die1, ev.roll.die2, ev.roll.isDouble);
-    } else if (ev.type === 'move') {
-      await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to, {
+      if (ev.type === 'dice') {
+        await animateDice3D(ev.roll.die1, ev.roll.die2, ev.roll.isDouble);
+      } else if (ev.type === 'move') {
+        await pawnLayer.hopPath(state, ev.playerId, ev.from, ev.to, {
         stepDir: ev.stepDir ?? null,
         avoidGo: !!ev.avoidGo,
         onPassGo: () => {
@@ -634,78 +665,84 @@ async function handleEvents(events = [], prevCash = null) {
           if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
           applyLiveDelta(ev.playerId, 200);
         },
-      });
-    } else if (ev.type === 'jailMove') {
-      await pawnLayer.hopPath(state, ev.playerId, ev.from, 10, { directJail: true });
-    } else if (ev.type === 'card') {
-      await animateCardDraw(ev.deck, ev.text);
-      await pauseCardForReading(ev.deck, ev.text);
-      await wait(160);
-    } else if (ev.type === 'notice') {
-      // Never stall money flight behind a 1.8s text notice — run them together immediately!
-      const followedByMoney = nextEv && (nextEv.type === 'pay' || nextEv.type === 'cash');
-      if (followedByMoney) {
-        showCenterNotice(ev.text, ev.tone || 'info', 1750, { blocking: false });
-      } else {
-        await showCenterNotice(ev.text, ev.tone || 'info', 1450);
-      }
-    } else if (ev.type === 'tradeResult') {
-      await showTradeStamp(ev.accepted, `${ev.toName || 'Player'} ${ev.accepted ? 'accepted' : 'denied'} ${ev.fromName || 'offer'}`);
-    } else if (ev.type === 'buy') {
-      sfx.buy();
-      const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
-      const owner = getPlayer(state, ev.playerId);
-      if (owner) applyLiveCash(owner.id, owner.cash);
-      if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 16);
-      await wait(180);
-    } else if (ev.type === 'build') {
-      sfx.build();
-      const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
-      const builder = getPlayer(state, ev.playerId);
-      if (builder) applyLiveCash(builder.id, builder.cash);
-      if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 12);
-      await wait(200);
-    } else if (ev.type === 'passGo') {
-      if (!goAlreadyAnimated) {
-        sfx.cash();
-        const goEl = $('board').querySelector('[data-tid="0"]');
-        const cardEl = getPlayerCardEl(ev.playerId);
-        if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
-        applyLiveDelta(ev.playerId, ev.amount || 200);
-        await showCenterNotice(`Passed GO! +₹${ev.amount || 200}`, 'good', 1100);
-      }
-    } else if (ev.type === 'pay') {
-      sfx.pay();
-      const fromEl = getPlayerCardEl(ev.playerId);
-      const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
-      if (fromEl && toEl) animateCashBills(fromEl, toEl, 5);
-      if (ev.amount) {
-        applyLiveDelta(ev.playerId, -ev.amount);
-        if (ev.to) applyLiveDelta(ev.to, ev.amount);
-      } else {
-        const p = getPlayer(state, ev.playerId);
-        if (p) applyLiveCash(p.id, p.cash);
-        if (ev.to) {
-          const toP = getPlayer(state, ev.to);
-          if (toP) applyLiveCash(toP.id, toP.cash);
+        });
+      } else if (ev.type === 'jailMove') {
+        await pawnLayer.hopPath(state, ev.playerId, ev.from, 10, { directJail: true });
+      } else if (ev.type === 'card') {
+        await animateCardDraw(ev.deck, ev.text);
+        await pauseCardForReading(ev.deck, ev.text);
+        await wait(100);
+      } else if (ev.type === 'notice') {
+        const followedByMoney = nextEv && (nextEv.type === 'pay' || nextEv.type === 'cash');
+        if (followedByMoney) {
+          showCenterNotice(ev.text, ev.tone || 'info', 1050, { blocking: false });
+        } else {
+          await showCenterNotice(ev.text, ev.tone || 'info', 850);
         }
+      } else if (ev.type === 'tradeResult') {
+        await showTradeStamp(ev.accepted, `${ev.toName || 'Player'} ${ev.accepted ? 'accepted' : 'denied'} ${ev.fromName || 'offer'}`);
+      } else if (ev.type === 'buy') {
+        sfx.buy();
+        const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
+        const owner = getPlayer(state, ev.playerId);
+        if (owner) applyLiveCash(owner.id, owner.cash);
+        if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 10);
+        await wait(100);
+      } else if (ev.type === 'build') {
+        sfx.build();
+        const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
+        const builder = getPlayer(state, ev.playerId);
+        if (builder) applyLiveCash(builder.id, builder.cash);
+        if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 8);
+        await wait(110);
+      } else if (ev.type === 'passGo') {
+        if (!goAlreadyAnimated) {
+          sfx.cash();
+          const goEl = $('board').querySelector('[data-tid="0"]');
+          const cardEl = getPlayerCardEl(ev.playerId);
+          if (goEl && cardEl) animateCashBills(goEl, cardEl, 3);
+          applyLiveDelta(ev.playerId, ev.amount || 200);
+          await showCenterNotice(`Passed GO! +₹${ev.amount || 200}`, 'good', 700);
+        }
+      } else if (ev.type === 'pay') {
+        sfx.pay();
+        const fromEl = getPlayerCardEl(ev.playerId);
+        const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
+        if (fromEl && toEl) animateCashBills(fromEl, toEl, 3);
+        if (ev.amount) {
+          applyLiveDelta(ev.playerId, -ev.amount);
+          if (ev.to) applyLiveDelta(ev.to, ev.amount);
+        } else {
+          const p = getPlayer(state, ev.playerId);
+          if (p) applyLiveCash(p.id, p.cash);
+          if (ev.to) {
+            const toP = getPlayer(state, ev.to);
+            if (toP) applyLiveCash(toP.id, toP.cash);
+          }
+        }
+        await wait(250);
+      } else if (ev.type === 'cash') {
+        sfx.cash();
+        const toEl = getPlayerCardEl(ev.playerId);
+        const center = document.querySelector('.center');
+        if (center && toEl) animateCashBills(center, toEl, 3);
+        if (ev.amount) applyLiveDelta(ev.playerId, ev.amount);
+        else {
+          const p = getPlayer(state, ev.playerId);
+          if (p) applyLiveCash(p.id, p.cash);
+        }
+        await wait(220);
       }
-      await wait(520);
-    } else if (ev.type === 'cash') {
-      sfx.cash();
-      const toEl = getPlayerCardEl(ev.playerId);
-      const center = document.querySelector('.center');
-      if (center && toEl) animateCashBills(center, toEl, 4);
-      if (ev.amount) applyLiveDelta(ev.playerId, ev.amount);
-      else {
-        const p = getPlayer(state, ev.playerId);
-        if (p) applyLiveCash(p.id, p.cash);
-      }
-      await wait(440);
     }
+  } finally {
+    if (hasVisualEvents) animationDepth = Math.max(0, animationDepth - 1);
+    isAnimating = animationDepth > 0;
   }
 
-  isAnimating = false;
+  // A newer network snapshot can arrive while this event queue is still animating.
+  // Its handler owns rendering and turn advancement; stale queues must not act on it.
+  if (state !== eventState) return;
+
   if (state?.phase === 'gameover') {
     sfx.win();
     launchVictoryConfetti();
@@ -846,10 +883,14 @@ function renderGame(prevCashMap = null) {
   if (!state) return;
   const cp = currentPlayer(state);
   const myTurn = canActNow();
-  if (!myTurn && boardMode) boardMode = null;
+  if (!myTurn && boardMode) {
+    clearBoardMode();
+    if (activeModalType === 'board-mode') closeModal();
+  }
   let highlights = getHighlightedTiles();
   if (boardMode && !highlights.length) {
-    boardMode = null;
+    clearBoardMode();
+    if (activeModalType === 'board-mode') closeModal();
     highlights = [];
   }
   const board = $('board');
@@ -916,8 +957,10 @@ function renderGame(prevCashMap = null) {
       if (Number(band.dataset.houses || 0) !== desired) {
         band.dataset.houses = String(desired);
         band.innerHTML = desired === 5
-          ? '<span class="hotel-pip"></span>'
-          : '<span class="house-pip"></span>'.repeat(desired);
+          ? '<span class="hotel-pip" aria-label="Hotel">H</span>'
+          : desired > 0
+            ? `<span class="house-pip" aria-label="${desired} houses">${desired}</span>`
+            : '';
       }
     }
   }
@@ -2465,13 +2508,13 @@ function toggleBoardMode(mode) {
     return;
   }
   if (boardMode === mode) {
-    boardMode = null;
+    clearBoardMode();
     renderGame();
     return;
   }
   boardMode = mode;
   if (!getHighlightedTiles().length) {
-    boardMode = null;
+    clearBoardMode();
     renderGame();
     toast(`No land available to ${mode.toUpperCase()}.`);
     return;
@@ -2489,9 +2532,13 @@ function toggleBoardMode(mode) {
       <div class="modal-title" style="background:#ef6c00">${h.title}</div>
       <div style="text-align:center;font-weight:800;font-size:14px;padding:6px 4px;">${h.text}</div>
       <div style="text-align:center;margin:14px 0;transform:scale(1.6);">${h.icon}</div>
-      <button class="modal-close" id="m-close">CLOSE</button>
-    `, '#ef6c00', 'cream');
+      <div style="display:flex;gap:8px;">
+        <button class="modal-close" id="m-close" style="flex:1;">CONTINUE</button>
+        <button class="modal-close" id="m-cancel" style="flex:1;background:linear-gradient(180deg,#e53935,#b71c1c);">CANCEL MODE</button>
+      </div>
+    `, '#ef6c00', 'cream', { type: 'board-mode' });
     $('m-close').onclick = closeModal;
+    $('m-cancel').onclick = () => { clearBoardMode(); closeModal(); renderGame(); };
   }
 }
 
@@ -2500,7 +2547,7 @@ $('btn-sell').onclick = () => toggleBoardMode('sell');
 $('btn-mortgage').onclick = () => toggleBoardMode('mortgage');
 $('btn-redeem').onclick = () => toggleBoardMode('redeem');
 $('btn-trade').onclick = showTradeModal;
-$('btn-mode-cancel').onclick = () => { boardMode = null; renderGame(); };
+$('btn-mode-cancel').onclick = () => { clearBoardMode(); renderGame(); };
 
 setInterval(updateTurnClock, 1000);
 document.addEventListener('visibilitychange', updateTurnClock);

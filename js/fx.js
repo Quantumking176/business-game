@@ -564,7 +564,7 @@ export function animateDice3D(d1, d2, isDouble = false) {
     const tx2 = end2.x + extraSpins(-1, 720);
     const ty2 = end2.y + extraSpins(1, 1080);
 
-    const dur = 1480;
+    const dur = 900;
 
     // Rigid 3D rotation keyframes on .die-cube (never skews cube faces!)
     const rotFrames = (sx, sy, tx, ty, zTilt) => [
@@ -632,13 +632,13 @@ export function animateDice3D(d1, d2, isDouble = false) {
         if (isDouble) {
           sfx.doubles();
           showFloatingBanner(box, `DOUBLES! (${d1} + ${d2} = ${d1 + d2})`, '#ffe047');
-          burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 22);
+          burstParticles(box, ['#ffeb3b', '#69f0ae', '#ffffff', '#ff9800'], 14);
         } else {
           showFloatingBanner(box, `Rolled ${d1} + ${d2} = ${d1 + d2}`, '#ffffff');
         }
       }
       // Pause clearly so players read the dice result before piece starts moving
-      setTimeout(resolve, isDouble ? 900 : 680);
+      setTimeout(resolve, isDouble ? 420 : 300);
     });
   });
 }
@@ -800,7 +800,7 @@ export class PawnLayer {
       if (directJail) {
         const startPt = this._tileCenter(from, { ...player, inJail: false }, [player.id]);
         const endPt = this._tileCenter(10, { ...player, inJail: true }, [player.id]);
-        const dur = 1080;
+        const dur = 680;
         const t0 = performance.now();
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / dur);
@@ -826,7 +826,7 @@ export class PawnLayer {
             entry.shadow.style.transform = '';
             entry.shadow.style.opacity = '';
             this.syncInstant(state, player.id);
-            setTimeout(resolve, 360);
+            setTimeout(resolve, 160);
           }
         };
         requestAnimationFrame(tick);
@@ -854,7 +854,7 @@ export class PawnLayer {
         pts.push({ tid, ...this._tileCenter(tid, { ...player, inJail: false }, [player.id]) });
       }
 
-      const hopDur = steps > 14 ? 165 : steps > 8 ? 220 : 285;
+      const hopDur = steps > 14 ? 95 : steps > 8 ? 125 : 155;
       const hopH = steps > 12 ? 24 : 32;
       let stepIdx = 0;
       let segStart = performance.now();
@@ -917,7 +917,7 @@ export class PawnLayer {
         entry.shadow.style.transform = `scale(${1 - arc * 0.45})`;
         entry.shadow.style.opacity = String(0.62 - arc * 0.34);
 
-        if (u > 0.25 && u < 0.78 && now - lastTrail > 80) {
+        if (u > 0.28 && u < 0.76 && stepIdx % 2 === 0 && now - lastTrail > 150) {
           lastTrail = now;
           spawnTrail(x, y - lift * 0.35);
         }
@@ -931,7 +931,9 @@ export class PawnLayer {
         stepIdx += 1;
         sfx.step(stepIdx);
         const isLast = stepIdx >= steps;
-        this._spawnRipple(p1.x, p1.y, isLast ? player.color : 'rgba(255,255,255,0.88)');
+        if (isLast || stepIdx % 3 === 0) {
+          this._spawnRipple(p1.x, p1.y, isLast ? player.color : 'rgba(255,255,255,0.88)');
+        }
 
         // Fire GO money fly & counter roll IMMEDIATELY mid-hop!
         const hitGo = p1.tid === 0 && stepDir === 1 && !avoidGo;
@@ -952,19 +954,19 @@ export class PawnLayer {
           entry.shadow.style.opacity = '';
           entry.body.animate([
             { transform: 'translate3d(0, 0, 0) scale(1.24, 0.78)' },
-            { transform: 'translate3d(0, -10px, 0) scale(0.94, 1.08)', offset: 0.45 },
+            { transform: 'translate3d(0, -7px, 0) scale(0.94, 1.08)', offset: 0.45 },
             { transform: 'translate3d(0, 1px, 0) scale(1.04, 0.96)', offset: 0.75 },
             { transform: 'translate3d(0, 0, 0) scale(1, 1)' },
-          ], { duration: 320, easing: 'ease-out' });
+          ], { duration: 190, easing: 'ease-out' });
           pulseTile(this.board, to, player.color);
           setTimeout(() => {
             this.syncInstant(state, player.id);
             resolve();
-          }, 360);
+          }, 210);
         } else {
           // Continuous buttery rhythm (brief celebration pause only when passing GO!)
           segStart = now;
-          if (hitGo) pauseUntil = now + 340;
+          if (hitGo) pauseUntil = now + 140;
           requestAnimationFrame(frame);
         }
       };
@@ -1011,26 +1013,26 @@ export function animateCardDraw(deckType, text) {
       { transform: `translate(${startX}px, ${startY}px) rotate(-45deg) scale(0.32)`, opacity: 0.9 },
       { transform: `translate(0px, -24px) rotate(0deg) scale(1.06)`, opacity: 1, offset: 0.65 },
       { transform: `translate(0px, 0px) rotate(0deg) scale(1)`, opacity: 1 },
-    ], { duration: 780, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+    ], { duration: 520, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
 
     const flipAnim = inner.animate([
       { transform: 'rotateY(0deg)' },
       { transform: 'rotateY(90deg)', offset: 0.45 },
       { transform: 'rotateY(180deg)' },
-    ], { duration: 840, delay: 220, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' });
+    ], { duration: 560, delay: 130, easing: 'cubic-bezier(0.34, 1.56, 0.3, 1)', fill: 'forwards' });
 
     Promise.all([moveAnim.finished, flipAnim.finished]).catch(() => {}).then(() => {
       // Hold flipped card clearly on screen so players can read it effortlessly
       setTimeout(() => {
         flyer.remove();
         resolve();
-      }, 650);
+      }, 300);
     });
   });
 }
 
 // ===== FLYING CASH BILLS, FLOATING +/- POPUPS, PARTICLES & CONFETTI =====
-export function animateCashBills(fromEl, toEl, count = 5) {
+export function animateCashBills(fromEl, toEl, count = 3) {
   if (!fromEl || !toEl) return;
   const a = fromEl.getBoundingClientRect();
   const b = toEl.getBoundingClientRect();
@@ -1052,7 +1054,7 @@ export function animateCashBills(fromEl, toEl, count = 5) {
       { transform: `translate(-50%, -50%) scale(0.5) rotate(${curve}deg)`, opacity: 0 },
       { transform: `translate(calc(-50% + ${dx * 0.45}px), calc(-50% + ${dy * 0.45 - 38 + Math.abs(curve)}px)) scale(1.15) rotate(${-curve}deg)`, opacity: 1, offset: 0.5 },
       { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.6) rotate(${curve * 1.5}deg)`, opacity: 0 },
-    ], { duration: 920, delay: i * 95, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
+    ], { duration: 620, delay: i * 55, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
     anim.finished.catch(() => {}).then(() => bill.remove());
   }
 }
@@ -1105,7 +1107,7 @@ export function showCenterNotice(text, tone = 'info', duration = 1750, { blockin
   });
 }
 
-export function animateCashCounter(el, fromVal, toVal, dur = 880) {
+export function animateCashCounter(el, fromVal, toVal, dur = 520) {
   if (!el || fromVal === toVal) return;
   const diff = toVal - fromVal;
   const t0 = performance.now();
@@ -1124,7 +1126,7 @@ export function animateCashCounter(el, fromVal, toVal, dur = 880) {
   requestAnimationFrame(step);
 }
 
-export function burstParticles(anchorEl, colors = ['#ffeb3b', '#69f0ae', '#42a5f5', '#ff7043'], count = 14) {
+export function burstParticles(anchorEl, colors = ['#ffeb3b', '#69f0ae', '#42a5f5', '#ff7043'], count = 10) {
   if (!anchorEl) return;
   const r = anchorEl.getBoundingClientRect();
   const cx = r.left + r.width / 2;
