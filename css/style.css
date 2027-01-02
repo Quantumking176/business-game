@@ -1987,6 +1987,21 @@ html, body {
   box-shadow: inset 0 2px 0 rgba(255,255,255,0.42), 0 4px 10px rgba(4, 10, 22, 0.5);
 }
 .join-bar-btn:active { transform: translateY(2px); }
+.rejoin-room-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(255,255,255,0.82);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2184d6, #1254a4);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  cursor: pointer;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.35), 0 3px 8px rgba(4,10,22,0.35);
+}
+.rejoin-room-btn:active { transform: translateY(2px); }
 
 .lobby-friends-sec {
   margin-top: 2px;

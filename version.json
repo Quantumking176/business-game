@@ -1,6 +1,6 @@
 {
-  "version": "4.5.4",
-  "build": 16,
+  "version": "4.5.5",
+  "build": 17,
   "released": "2027-01-02",
-  "notes": "Balanced dice and 60-second turns; online rooms now use single-digit numeric codes with collision-aware relay assignment."
+  "notes": "Balanced dice; automatic turn passing after chance end or 60-second timeout; rejoin in-progress rooms with one-digit codes."
 }

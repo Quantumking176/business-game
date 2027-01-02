@@ -62,11 +62,14 @@ function randomIndex(max) {
 
 function getPersistentClientId() {
   try {
-    let id = sessionStorage.getItem('biz_client_id');
+    // Keep the same multiplayer identity after an app restart so an existing
+    // seat can reconnect to a game that is already in progress.
+    let id = localStorage.getItem('biz_client_id') || sessionStorage.getItem('biz_client_id');
     if (!id) {
       id = 'c_' + randomHex(6);
-      sessionStorage.setItem('biz_client_id', id);
     }
+    localStorage.setItem('biz_client_id', id);
+    sessionStorage.setItem('biz_client_id', id);
     return id;
   } catch {
     return 'c_' + randomHex(6);
@@ -660,7 +663,12 @@ export class NetManager {
     const topics = this._topics();
 
     if (msg.type === 'join') {
-      const existing = this.lobbyPlayers.find((p) => p.peerId === msg.clientId);
+      let existing = this.lobbyPlayers.find((p) => p.peerId === msg.clientId);
+      if (!existing && msg.uid) {
+        const uid = normalizeUid(msg.uid);
+        existing = this.lobbyPlayers.find((p) => !p.isHost && p.uid && normalizeUid(p.uid) === uid);
+        if (existing) existing.peerId = msg.clientId;
+      }
       if (existing) {
         this._publishJSON(this.client, topics.fromHost, {
           type: 'welcome',

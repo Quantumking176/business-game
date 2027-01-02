@@ -62,7 +62,6 @@ let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
 const TURN_LIMIT_MS = 60_000;
 let timedTurnKey = null;
-let timedRollKey = null;
 let timedAuctionKey = null;
 let botTimer = null;
 let savedBadgeTimer = null;
@@ -245,52 +244,14 @@ function formatClock(ms) {
   return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
-function continueTimedTurn(key) {
+function timeoutTimedTurn(key) {
   if (!state || !isTurnClockAuthority() || key !== getTurnClockKey() || isAnimating) return;
   const cp = currentPlayer(state);
   if (!cp || cp.bankrupt || state.phase === 'gameover' || state.phase === 'auction') return;
 
   boardMode = null;
-  if (state.pendingCard) {
-    closeModal();
-    handleIntent(cp.id, 'DISMISS_CARD');
-    return;
-  }
-  if (state.phase === 'buy' && state.pendingBuy != null) {
-    closeModal();
-    handleIntent(cp.id, 'START_AUCTION');
-    return;
-  }
-  if (cp.cash < 0) {
-    const sellable = getSellableTiles(state, cp.id)
-      .sort((a, b) => (TILES[b].buildCost || 0) - (TILES[a].buildCost || 0));
-    if (sellable.length) {
-      handleIntent(cp.id, 'SELL', { tileId: sellable[0] });
-      return;
-    }
-    const mortgageable = getMortgageableTiles(state, cp.id)
-      .sort((a, b) => TILES[b].mortgage - TILES[a].mortgage);
-    if (mortgageable.length) {
-      handleIntent(cp.id, 'MORTGAGE', { tileId: mortgageable[0] });
-      return;
-    }
-    closeModal();
-    handleIntent(cp.id, 'BANKRUPT');
-    return;
-  }
-  if (state.phase === 'roll') {
-    closeModal();
-    if (timedRollKey === key) handleIntent(cp.id, 'AUTO_END_TURN');
-    else {
-      timedRollKey = key;
-      handleIntent(cp.id, 'ROLL');
-    }
-    return;
-  }
-  if (state.phase === 'end') {
-    closeModal();
-    handleIntent(cp.id, 'AUTO_END_TURN');
-  }
+  closeModal();
+  handleIntent(cp.id, 'AUTO_END_TURN');
 }
 
 function updateTurnClock() {
@@ -302,7 +263,6 @@ function updateTurnClock() {
     el.classList.remove('urgent');
     if (!state) {
       timedTurnKey = null;
-      timedRollKey = null;
       timedAuctionKey = null;
     }
     return;
@@ -335,16 +295,13 @@ function updateTurnClock() {
 
   const remaining = TURN_LIMIT_MS - (Date.now() - state.turnStartedAt);
   el.textContent = timedTurnKey === getTurnClockKey() && remaining <= 0
-    ? 'Time up · resolving turn…'
+    ? 'Time up · passing turn…'
     : `Turn · ${formatClock(remaining)}`;
   el.classList.toggle('urgent', remaining <= 10_000);
   if (remaining <= 0 && isTurnClockAuthority()) {
     const key = getTurnClockKey();
-    if (timedTurnKey !== key) {
-      timedTurnKey = key;
-      timedRollKey = null;
-    }
-    continueTimedTurn(key);
+    timedTurnKey = key;
+    timeoutTimedTurn(key);
   }
 }
 
@@ -756,6 +713,12 @@ async function handleEvents(events = [], prevCash = null) {
 
   renderGame(liveCash);
   checkPendingPopups();
+  const finishedPlayer = state ? currentPlayer(state) : null;
+  if (state?.phase === 'end' && !state.pendingDebt && !state.auction
+      && isTurnClockAuthority() && finishedPlayer && !finishedPlayer.bankrupt && finishedPlayer.cash >= 0) {
+    boardMode = null;
+    handleIntent(finishedPlayer.id, 'END_TURN');
+  }
   scheduleBotIfNeeded();
 }
 
@@ -1129,12 +1092,7 @@ function renderControls() {
     const bidder = getPlayer(state, a.activeIds[a.bidderIdx]);
     prompt.textContent = `Auction: ${bidder?.name || '...'} is bidding...`;
   } else if (state.phase === 'end') {
-    const eBtn = document.createElement('button');
-    eBtn.className = 'act-btn buy';
-    eBtn.textContent = 'DONE';
-    eBtn.onclick = () => { boardMode = null; dispatch('END_TURN'); };
-    btns.appendChild(eBtn);
-    prompt.textContent = 'Tap Done to end your turn';
+    prompt.textContent = 'Chance complete · passing turn';
   }
 }
 
@@ -1986,7 +1944,18 @@ function renderLocalLobby() {
 
 function refreshOnlineHeaderUI() {
   const inRoom = !!net.roomCode;
+  const lastRoomCode = (() => {
+    try { return normalizeRoomCode(localStorage.getItem('biz_last_room_code') || '').slice(0, 1); }
+    catch { return ''; }
+  })();
   $('online-join-bar')?.classList.toggle('hidden', inRoom);
+  const rejoinBtn = $('btn-rejoin-room');
+  if (rejoinBtn) {
+    rejoinBtn.classList.toggle('hidden', inRoom || !lastRoomCode);
+    rejoinBtn.textContent = lastRoomCode ? `↻ REJOIN ROOM ${lastRoomCode}` : 'REJOIN ROOM';
+  }
+  const joinInput = $('join-code-input');
+  if (!inRoom && joinInput && !joinInput.value && lastRoomCode) joinInput.value = lastRoomCode;
   $('btn-create-room')?.classList.toggle('hidden', inRoom);
   $('room-code-card')?.classList.toggle('hidden', !(inRoom && net.isHost));
   if (inRoom && net.isHost) {
@@ -2034,6 +2003,7 @@ async function joinRoomByCode(rawCode, label = '') {
   $('online-status').textContent = label ? `Joining ${label}'s room...` : `Connecting to ${code}...`;
   try {
     await net.joinRoom(code, localProfileName || 'Player', localAvatarIdx);
+    try { localStorage.setItem('biz_last_room_code', code); } catch {}
     refreshOnlineHeaderUI();
     return true;
   } catch (err) {
@@ -2437,6 +2407,11 @@ $('btn-copy-code').onclick = () => {
 
 $('btn-join-room').onclick = () => {
   joinRoomByCode($('join-code-input').value);
+};
+$('btn-rejoin-room').onclick = () => {
+  let code = '';
+  try { code = normalizeRoomCode(localStorage.getItem('biz_last_room_code') || '').slice(0, 1); } catch {}
+  if (code) joinRoomByCode(code, 'your previous room');
 };
 $('join-code-input').addEventListener('input', (event) => {
   const input = event.currentTarget;
