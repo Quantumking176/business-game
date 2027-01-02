@@ -232,7 +232,11 @@ function showScreen(name) {
   $('screen-' + name).classList.add('active');
   if (name === 'home') refreshResumeButton();
   if (name === 'game' && state) {
-    requestAnimationFrame(() => pawnLayer.syncInstant(state, currentPlayer(state)?.id));
+    requestAnimationFrame(() => {
+      // A state packet already contains the destination position. Don't snap the pawn there
+      // while the dice/move events for that packet are still animating.
+      if (!isAnimating) pawnLayer.syncInstant(state, currentPlayer(state)?.id);
+    });
   }
 }
 
@@ -738,6 +742,7 @@ function renderGame(prevCashMap = null) {
   const cp = currentPlayer(state);
   const myTurn = canActNow();
   const board = $('board');
+  const mortgageMode = boardMode === 'mortgage' || boardMode === 'redeem';
 
   if (!myTurn && boardMode) boardMode = null;
 
@@ -755,6 +760,7 @@ function renderGame(prevCashMap = null) {
     if (!el) continue;
 
     el.classList.toggle('highlighted', highlights.includes(t.id));
+    el.classList.toggle('mode-dimmed', mortgageMode && !highlights.includes(t.id));
     const prop = state.properties[t.id];
     el.classList.toggle('mortgaged', !!prop?.mortgaged);
 
@@ -923,7 +929,7 @@ function renderControls() {
     const debtor = getPlayer(state, d.playerId);
     prompt.textContent = `${debtor.name} owes ₹${d.amount} (${d.reason})`;
     if (d.playerId === myControlledPlayerId()) {
-      btns.innerHTML = `<button class="act-btn pass" id="btn-bankrupt">Declare Bankruptcy</button>`;
+      btns.innerHTML = `<button class="act-btn pass bankruptcy-action" id="btn-bankrupt">Declare Bankruptcy</button>`;
       $('btn-bankrupt').onclick = () => dispatch('BANKRUPT');
     }
     return;
@@ -938,7 +944,7 @@ function renderControls() {
     btns.appendChild(alert);
     if (canAct) {
       const bkBtn = document.createElement('button');
-      bkBtn.className = 'act-btn pass';
+      bkBtn.className = 'act-btn pass bankruptcy-action';
       bkBtn.textContent = 'DECLARE BANKRUPTCY';
       bkBtn.onclick = () => dispatch('BANKRUPT');
       btns.appendChild(bkBtn);

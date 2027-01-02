@@ -1,6 +1,6 @@
 {
-  "version": "4.5.1",
-  "build": 13,
-  "released": "2026-12-30",
-  "notes": "Slightly slower, easier-to-follow piece hopping animations, and Chance/Community Chest 'without passing GO' moves now travel backward from the back side so the pawn never crosses GO."
+  "version": "4.5.2",
+  "build": 14,
+  "released": "2027-01-02",
+  "notes": "Fixed pawn movement appearing ahead of the dice animation, clarified mortgage/redeem choices, enlarged property ownership colors, and raised the bankruptcy button slightly."
 }
