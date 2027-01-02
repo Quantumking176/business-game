@@ -61,6 +61,7 @@ let lastCashById = new Map();
 let boardMode = null; // null | 'build' | 'sell' | 'mortgage' | 'redeem'
 let isAnimating = false;
 let animationDepth = 0;
+let queuedRollId = null;
 const TURN_LIMIT_MS = 60_000;
 let timedTurnKey = null;
 let timedAuctionKey = null;
@@ -447,7 +448,7 @@ function myControlledPlayerId() {
 }
 
 function canActNow() {
-  if (!state || isAnimating) return false;
+  if (!state) return false;
   const cp = currentPlayer(state);
   if (!cp || cp.bankrupt) return false;
   if (state.mode === 'online') return cp.id === net.myPlayerId;
@@ -469,7 +470,12 @@ function dispatch(action, payload = {}) {
 
 // Authoritative action processor (runs locally OR on online host)
 function handleIntent(actorId, action, payload = {}) {
-  if (!state || (isAnimating && action !== 'DISMISS_BOUGHT')) return;
+  if (!state) return;
+  if (isAnimating && action === 'ROLL') {
+    const active = currentPlayer(state);
+    if (state.phase === 'roll' && active?.id === actorId && active.cash >= 0) queuedRollId = actorId;
+    return;
+  }
   const prevCash = captureCashMap(state);
   const cp = currentPlayer(state);
   const events = [];
@@ -648,6 +654,9 @@ async function handleEvents(events = [], prevCash = null) {
   let goAlreadyAnimated = false;
 
   try {
+    // Paint the authoritative game state as soon as the action is accepted.
+    // Pawn and dice visuals remain under the animation pipeline below.
+    renderGame(captureCashMap(state));
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       const nextEv = events[i + 1];
@@ -671,13 +680,13 @@ async function handleEvents(events = [], prevCash = null) {
       } else if (ev.type === 'card') {
         await animateCardDraw(ev.deck, ev.text);
         await pauseCardForReading(ev.deck, ev.text);
-        await wait(100);
+        await wait(160);
       } else if (ev.type === 'notice') {
         const followedByMoney = nextEv && (nextEv.type === 'pay' || nextEv.type === 'cash');
         if (followedByMoney) {
-          showCenterNotice(ev.text, ev.tone || 'info', 1050, { blocking: false });
+          showCenterNotice(ev.text, ev.tone || 'info', 1750, { blocking: false });
         } else {
-          await showCenterNotice(ev.text, ev.tone || 'info', 850);
+          await showCenterNotice(ev.text, ev.tone || 'info', 1450);
         }
       } else if (ev.type === 'tradeResult') {
         await showTradeStamp(ev.accepted, `${ev.toName || 'Player'} ${ev.accepted ? 'accepted' : 'denied'} ${ev.fromName || 'offer'}`);
@@ -686,29 +695,29 @@ async function handleEvents(events = [], prevCash = null) {
         const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
         const owner = getPlayer(state, ev.playerId);
         if (owner) applyLiveCash(owner.id, owner.cash);
-        if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 10);
-        await wait(100);
+        if (tileEl) burstParticles(tileEl, [owner?.color || '#69f0ae', '#ffeb3b', '#ffffff'], 16);
+        await wait(180);
       } else if (ev.type === 'build') {
         sfx.build();
         const tileEl = $('board').querySelector(`[data-tid="${ev.tileId}"]`);
         const builder = getPlayer(state, ev.playerId);
         if (builder) applyLiveCash(builder.id, builder.cash);
-        if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 8);
-        await wait(110);
+        if (tileEl) burstParticles(tileEl, ['#69f0ae', '#ffeb3b', '#fff'], 12);
+        await wait(200);
       } else if (ev.type === 'passGo') {
         if (!goAlreadyAnimated) {
           sfx.cash();
           const goEl = $('board').querySelector('[data-tid="0"]');
           const cardEl = getPlayerCardEl(ev.playerId);
-          if (goEl && cardEl) animateCashBills(goEl, cardEl, 3);
+          if (goEl && cardEl) animateCashBills(goEl, cardEl, 5);
           applyLiveDelta(ev.playerId, ev.amount || 200);
-          await showCenterNotice(`Passed GO! +₹${ev.amount || 200}`, 'good', 700);
+          await showCenterNotice(`Passed GO! +₹${ev.amount || 200}`, 'good', 1100);
         }
       } else if (ev.type === 'pay') {
         sfx.pay();
         const fromEl = getPlayerCardEl(ev.playerId);
         const toEl = ev.to ? getPlayerCardEl(ev.to) : document.querySelector('.center');
-        if (fromEl && toEl) animateCashBills(fromEl, toEl, 3);
+        if (fromEl && toEl) animateCashBills(fromEl, toEl, 5);
         if (ev.amount) {
           applyLiveDelta(ev.playerId, -ev.amount);
           if (ev.to) applyLiveDelta(ev.to, ev.amount);
@@ -720,18 +729,18 @@ async function handleEvents(events = [], prevCash = null) {
             if (toP) applyLiveCash(toP.id, toP.cash);
           }
         }
-        await wait(250);
+        await wait(520);
       } else if (ev.type === 'cash') {
         sfx.cash();
         const toEl = getPlayerCardEl(ev.playerId);
         const center = document.querySelector('.center');
-        if (center && toEl) animateCashBills(center, toEl, 3);
+        if (center && toEl) animateCashBills(center, toEl, 4);
         if (ev.amount) applyLiveDelta(ev.playerId, ev.amount);
         else {
           const p = getPlayer(state, ev.playerId);
           if (p) applyLiveCash(p.id, p.cash);
         }
-        await wait(220);
+        await wait(440);
       }
     }
   } finally {
@@ -751,10 +760,19 @@ async function handleEvents(events = [], prevCash = null) {
   renderGame(liveCash);
   checkPendingPopups();
   const finishedPlayer = state ? currentPlayer(state) : null;
-  if (state?.phase === 'end' && !state.pendingDebt && !state.auction
+  if (animationDepth === 0 && state?.phase === 'end' && !state.pendingDebt && !state.auction
       && isTurnClockAuthority() && finishedPlayer && !finishedPlayer.bankrupt && finishedPlayer.cash >= 0) {
-    boardMode = null;
+    clearBoardMode();
     handleIntent(finishedPlayer.id, 'END_TURN');
+  }
+  if (animationDepth === 0 && queuedRollId) {
+    const queuedId = queuedRollId;
+    queuedRollId = null;
+    const active = state ? currentPlayer(state) : null;
+    if (state?.phase === 'roll' && active?.id === queuedId && !active.bankrupt && active.cash >= 0) {
+      if (gameClockNow() - state.turnStartedAt >= TURN_LIMIT_MS) timeoutTimedTurn(getTurnClockKey());
+      else handleIntent(queuedId, 'ROLL');
+    }
   }
   scheduleBotIfNeeded();
 }
@@ -2498,6 +2516,7 @@ $('dice-box').onclick = () => {
     toast('Cash is negative! Sell, mortgage, or trade to reach ₹0+ first.');
     return;
   }
+  if (isAnimating) toast('Roll queued — it will start when the current animation finishes.');
   dispatch('ROLL');
 };
 

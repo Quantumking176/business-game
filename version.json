@@ -1,6 +1,6 @@
 {
-  "version": "4.5.7",
-  "build": 19,
+  "version": "4.5.8",
+  "build": 20,
   "released": "2027-01-02",
-  "notes": "Fixed mortgage and redeem mode cleanup, timer sync, stale event handling and timeout bankruptcy. Faster animations and clearer house and hotel markers."
+  "notes": "Restored original animation pacing; accepted actions now update the board immediately. Fixed mode cleanup, timer sync, stale events and timeout bankruptcy."
 }
